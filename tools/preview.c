@@ -1,5 +1,5 @@
-// Renders the logo (and a colour swatch strip) to a PNG so the drawing code can be reviewed
-// on a PC: cc -Itools/hostshim -Isource -o /tmp/preview tools/preview.c source/gfx.c source/logo.c
+// Renders the logo at several sizes to a PNG so the drawing code can be reviewed
+// on a PC: cc -Itools/hostshim -Isource -o "$TMPDIR/preview" tools/preview.c source/gfx.c source/logo.c -lz -lm
 #include "gfx.h"
 #include "logo.h"
 
@@ -52,7 +52,11 @@ static void write_png(const char *path, const u32 *px, int w, int h) {
 }
 
 int main(int argc, char **argv) {
-    const char *out = argc > 1 ? argv[1] : "/tmp/openpak-logo.png";
+    if (argc != 2) {
+        fprintf(stderr, "usage: preview OUTPUT.png\n");
+        return 2;
+    }
+    const char *out = argv[1];
     gfx_init();
     gfx_begin();
     Color paper = {0x10, 0x11, 0x14, 255};

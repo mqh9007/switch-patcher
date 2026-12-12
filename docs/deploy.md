@@ -123,9 +123,9 @@ reapply to install the patch. Select Nintendo before a firmware update, or hekat
 [`docs/save-data-cloud.md`](save-data-cloud.md) for the derivation, the safety checks and
 recovery from a PC card reader.
 
-## Hosts updater: openpak-fetchd (unreleased)
+## Hosts updater: openpak-fetchd
 
-Selecting **OpenPak** also installs `openpak-fetchd` (source: `console/openpak-fetchd`), a boot2
+Selecting **OpenPak** also installs `openpak-fetchd` (source: [openpak/openpak-fetchd](https://github.com/openpak/openpak-fetchd)), a boot2
 sysmodule (title `01FE000000000F00`) that keeps the OpenPak block of `/atmosphere/hosts/default.txt`
 and `emummc.txt` current without opening the app: about 20 s after the network is up, then every
 6 h of uptime, it fetches the signed ceiling and the switch profile from openpak.org, rewrites
@@ -258,3 +258,11 @@ ships no font and uses the console's shared font.
 - Version 0.3.0 tried to replace the active package and failed on this console; 0.3.1 replaced
   that activation method. Recovery copies left on SD by 0.3.0 are not used to select the boot
   package.
+
+## Updating from the 32-rule boot package
+
+The updater and boot package must be upgraded together. The old updater rejects the
+signed configuration once it contains more than 32 Switch redirects. The new pair
+accepts up to 120 entries within the existing 8 KiB rules file. Install the matching
+patcher, select **OpenPak** again, and restart before testing game connections.
+Use the same release for the boot ZIP and app. Keep a backup of your SD card.

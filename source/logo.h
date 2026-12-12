@@ -1,4 +1,4 @@
-// The OpenPak logo, drawn with gfx primitives so it needs no asset and scales to any size.
+// Signal Pak, rendered from icon.svg by tools/render-icon.sh.
 #pragma once
 #include "gfx.h"
 

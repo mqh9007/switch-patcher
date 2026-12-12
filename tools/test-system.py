@@ -32,11 +32,16 @@ OLD_STORE={'4e2ac49bb8547c8d17af1ebcc092d60a3c4932a7c31ee2e2bd06113e619530e2':(2
            '175f94de55aa4cf1f704cd110c4339617df0a339537033502b9bce9cde2e031f':(1,scratch/'hbstore/pkg3/package3-openpak-store-dnsfix'),
            'c1fe81136e3def1f989a688296362260dd05f1408bc4a35b6cb4e75f17d46265':(1,scratch/'hbstore/pkg3/package3-openpak-1.12.1-earlier'),
            'e008784e6960390fdee3ad27e34cc1ce91305fa161c0bf3cce5250f3d9673ae8':(1,scratch/'hbstore/pkg3/package3-openpak-1.12.1')}
+parser.add_argument('--old-store-package3',type=Path,
+                    help='verify upgrade from the 32-rule 1.12.2 store package')
 a=parser.parse_args()
+if a.old_store_package3:
+    OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
 # What the builder makes from the official 1.12.2 package (sha 946bb5a8…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='0bb6cd3c227d954943175fc3c00187a1adb3bdda284941d6ef395a3409b27050'
-STORE_SHA='206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e'
+PREVIOUS_SHA='600419f1eb8dbe585a585fa7e659cf6f79dcd9907c7475f5269f9993155bd12e'
+STORE_SHA='be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de'
+assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
     stub=tmp/'root.c';stub.write_text('const char *openpak_root = "";\n')

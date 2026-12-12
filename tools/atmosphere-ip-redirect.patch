@@ -301,7 +301,7 @@ index 0000000..5607fdb
 +    namespace {
 +
 +        constexpr const char RulesPath[] = "/config/openpak/ip_redirects.txt";
-+        constexpr size_t MaxRules = 32;
++        constexpr size_t MaxRules = 120;
 +        constexpr size_t MaxFileSize = 0x2000;
 +
 +        struct Rule {

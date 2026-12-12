@@ -623,11 +623,13 @@ static bool package_is_ours(const char *file,const uint8_t *kip,size_t kn,const 
 //
 // Currently active Atmosphere 1.12.2 (fusee at 3e8915011e), built from official 1.12.2 package3
 // 946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9:
-//   store trust:   206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e
-//   ams_mitm-only: 0bb6cd3c227d954943175fc3c00187a1adb3bdda284941d6ef395a3409b27050
+//   store trust:   be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de
+//   ams_mitm-only: 600419f1eb8dbe585a585fa7e659cf6f79dcd9907c7475f5269f9993155bd12e
 // Move these two hashes into the table below at the next Atmosphere base bump.
 int openpak_package_outdated(void) {
     static const struct { const char *sha256; int age; } known[] = {
+        {"206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e", 1}, // 1.12.2 store, 32 redirects
+        {"0bb6cd3c227d954943175fc3c00187a1adb3bdda284941d6ef395a3409b27050", 1}, // 1.12.2 ams_mitm only, 32 redirects
         {"5567550fc47a48547f169615fbebc9a6cb702af45bab549b31e1bf678447c467", 2}, // 1.11.2 ams_mitm (v0.3.1-v0.3.14)
         {"4e2ac49bb8547c8d17af1ebcc092d60a3c4932a7c31ee2e2bd06113e619530e2", 2}, // 1.11.2 store (v0.3.15-v0.3.17)
         {"12f5eb5225d42ba1f08b285c4b07956c66d32e57b871874b6e5b222c2934b41a", 1}, // 1.12.0 ams_mitm (v0.3.18-v0.3.19)

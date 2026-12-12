@@ -107,7 +107,7 @@ gets its new offset and size, each KIP meta (meta 0 = emummc) its offset, size a
 sits at `0x7C0000`, at most `0x20000`, zero padded, its size field updated. Every meta hash, the
 existing layout and every input are checked before a byte changes. fusee's two MTC overlays
 stay as they are: a build from these sources produces identical ones. `make test` builds the
-package from the official one and requires sha256 `206daf3c…` (`tools/test-system.py`; the
+package from the official one and requires sha256 `be2e9e11…` (`tools/test-system.py`; the
 official package is a local input from the workspace, skipped where absent). New bytes need a
 new hardware boot before release.
 

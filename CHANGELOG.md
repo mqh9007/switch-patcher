@@ -3,6 +3,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.3.38 — 2026-12-12
+
+- Support 120 signed Switch redirects in the updater and boot package. The prior 32-entry limit rejected the live version 18 list. Reapply OpenPak and restart to replace the older boot package.
+- Update the HOME icon and in-app mark to Signal Pak.
+- Verify updater and reader limits together with `tools/build-fetchd.sh --strict`.
+
 ## v0.3.35 — 2026-12-02 (firmware 23.5.0 / Atmosphère 1.12.2)
 
 - Firmware **23.5.0** support (preserving **22.5.0, 23.0.0 and 23.0.1**):

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Rebuild openpak-fetchd (console/openpak-fetchd, the boot2 hosts-updater sysmodule, title
+# Rebuild openpak-fetchd (openpak-fetchd, the boot2 hosts-updater sysmodule, title
 # 01FE000000000F00) and record it for the NRO: copies the ExeFS to romfs/system/openpak-fetchd.nsp and
 # writes its sha256 plus the sha256 of the source tree it came from into source/fetchd_asset.h.
 # system.c refuses an nsp that is not the recorded one and tools/test-system.py checks the pair.
@@ -23,6 +23,21 @@ case "${1:-}" in
 --check|--strict)
     have=$(sha256sum "$asset" | cut -d' ' -f1)
     [ "$have" = "$(recorded OPENPAK_FETCHD_SHA256)" ] || { echo "romfs/system/openpak-fetchd.nsp ($have) is not the binary recorded in fetchd_asset.h" >&2; exit 1; }
+    # Check both ends of the SD file contract before recording a candidate.
+    if [ "$1" = --strict ]; then
+        python3 - "$src/source/core.h" "$repo/tools/atmosphere-ip-redirect.patch" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
+
+writer, reader = (Path(path).read_text() for path in sys.argv[1:])
+for macro, constant in (("FD_IP_MAX", "MaxRules"), ("FD_IP_TEXT_CAP", "MaxFileSize")):
+    defined = re.search(rf"^#define\s+{macro}\s+(\w+)", writer, re.M)
+    limit = re.search(rf"constexpr size_t {constant} = (\w+);", reader)
+    if not defined or not limit or int(defined[1], 0) > int(limit[1], 0):
+        sys.exit(f"Check {macro} against the boot package {constant} limit")
+PYTHON
+    fi
     now=$(tree_sha)
     if [ "$now" != "$(recorded OPENPAK_FETCHD_SOURCE_SHA256)" ]; then
         echo "warning: $src differs from the tree the recorded binary was built from ($(recorded OPENPAK_FETCHD_SOURCE_SHA256))" >&2
@@ -35,7 +50,7 @@ esac
 export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
 # Built in place, not in a copy: the compile directory ends up in the ELF debug info, so the NSO's
 # build id (and with it the nsp bytes) depends on the path. The hardware-proven binary was built
-# in console/openpak-fetchd itself, so building there reproduces it byte for byte.
+# in openpak-fetchd itself, so building there reproduces it byte for byte.
 src=$(cd -P -- "$src" && pwd -P)
 trap 'make -C "$src" clean >/dev/null' EXIT
 make -C "$src" clean >/dev/null
@@ -47,7 +62,7 @@ cat > "$header" <<HDR
 // Written by tools/build-fetchd.sh; do not edit by hand. system.c refuses to install a
 // romfs:/system/openpak-fetchd.nsp whose sha256 is not this one, and tools/test-system.py fails
 // when the two disagree, so a binary swapped without the script cannot ship.
-// SOURCE_SHA256 is over console/openpak-fetchd's Makefile, main.json and source/*.{c,h}.
+// SOURCE_SHA256 is over openpak-fetchd's Makefile, main.json and source/*.{c,h}.
 #define OPENPAK_FETCHD_SHA256 "$sha"
 #define OPENPAK_FETCHD_SOURCE_SHA256 "$(tree_sha)"
 HDR

@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/openpak/.github/main/profile/brand/openpak-icon-512.png" width="72" height="72" alt="">
+
 # Switch Patcher
 
 OpenPak's Switch Patcher.
@@ -54,6 +56,11 @@ make test
 ```
 
 Host unit tests run without a Switch console, devkitPro, or signing keys.
+With [openpak-fetchd](https://github.com/openpak/openpak-fetchd) checked out alongside this repository,
+run `tools/build-fetchd.sh --strict` to verify the bundled updater, its source hash and the boot reader limits.
+Run `make -C ../openpak-fetchd test FETCHD_LIVE=1` to compare both clients against the current signed profile.
+
+The HOME icon and in-app mark come from `icon.svg`. Run `tools/render-icon.sh` with librsvg and ImageMagick to refresh both.
 
 - **Quickstart & starter tasks:** [Repository quickstarts](https://docs.openpak.org/contributors/quickstarts/) · [Contributor backlog](https://docs.openpak.org/contributors/backlog/) · [Ports](https://docs.openpak.org/contributors/ports/)
 - **Owner & triage:** `clients / switch` team · [Issues](https://github.com/openpak/switch-patcher/issues) · [CONTRIBUTING.md](https://github.com/openpak/.github/blob/main/CONTRIBUTING.md) · [SECURITY.md](https://github.com/openpak/.github/blob/main/SECURITY.md)

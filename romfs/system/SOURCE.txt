@@ -6,6 +6,7 @@ touching only that file):
 https://github.com/Atmosphere-NX/Atmosphere/commit/3e8915011e1de89f595462d929c1cc3294470896
 
 ams_mitm-1.12.2.kip
+  Rebuilt with tools/atmosphere-ip-redirect.patch for 120 rules in the existing 8 KiB file.
   Local modification:
   - allow SystemProgramId::Ssl in FsMitmService::ShouldMitmProgramId (tools/atmosphere-ssl.patch).
   - add bsd_mitm (stratosphere/ams_mitm/source/bsd_mitm, tools/atmosphere-ip-redirect.patch): a
@@ -35,14 +36,14 @@ loader-1.12.2.kip and fusee-1.12.2.bin (OpenPak store trust)
   workspace). The stamp is pinned so a rebuild should give the
   same fusee.bin and KIPs differing only in their 20-byte GNU build IDs (which hash the absolute
   build path in the debug information); a second build has not been compared yet.
-  sha256 ams_mitm-1.12.2.kip 2a7d5485ad8f0691e31a42d25c98746999982826630b1b272d131a6474745bcf
+  sha256 ams_mitm-1.12.2.kip df044252bcdc32653ced6f308ae2351467b970f5c2a2c56aea11668a9f081d70
   sha256 loader-1.12.2.kip   c1dfa5a195b116d9eb0134908045acc70c8e201f128a5102367addcdf3284594
   sha256 fusee-1.12.2.bin    68ada890454afb4d611f694fd13680c01685d97dde932fba87ed6d4a5ae7c9b4
   fusee.bin is used with the MTC overlays already in the official package3 (unchanged since
   1.11.2: 2aa383a6…/e0b1784a… in 1.12.1 and 1.12.2 alike);
   a build from these sources produces the same overlays, and the build script checks that.
 
-The patches and the build script are supplied in the openpak-nro source tree:
+The patches and the build script are supplied in the switch-patcher source tree (https://github.com/openpak/switch-patcher):
 tools/atmosphere-ssl.patch, tools/atmosphere-store-trust.patch, tools/atmosphere-ip-redirect.patch
 and tools/build-system-module.sh.
 Atmosphere's license is included as LICENSE.Atmosphere.
