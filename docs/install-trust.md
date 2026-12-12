@@ -173,7 +173,7 @@ clean up; anything in that folder is not OpenPak's and is left alone.
 ## Firmware gate
 
 Everything OpenPak installs is derived from the firmwares it knows, so the whole OpenPak
-selection is refused unless the console runs **22.5.0, 23.0.0, 23.0.1 or 23.5.0**
+selection is refused unless the console runs **22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0**
 (`setsysGetFirmwareVersion`), before a file is
 written. Selecting Nintendo works on any firmware. Inside the boot package the FS patch has its
 own gate, the FS hash above; the Loader change applies only to the `0x01FE…` range.
