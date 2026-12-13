@@ -60,10 +60,14 @@ program ids `0x01FE…`. Two console checks stop those, and OpenPak's boot packa
   and 23.5.0 (same two offsets, verified against the decrypted KIP).
   Any other FS is left alone.
 
-The News patches are keyed by BCAT build id and ship 22.5.0, 23.0.x and 23.5.0 builds, so the
-console picks the one matching its firmware; the system CA patch's 23.0.0 ssl row covers 23.5.0
-too (ssl is byte-identical there). The browser CA patch has no 23.x builds: the real browser
-runs unpatched with the injected CA on every supported firmware.
+The News patches are selected by BCAT build ID. Firmware 23.6.0 uses the same BCAT
+executable as 23.5.0, so both versions select the same files. News still needs a
+live check because the SSL module changed.
+
+The system CA patch for 23.0.0 also matches 23.5.0. **23.6.0 has a different SSL
+build with no matching system CA patch.** The browser CA patch has no 23.x builds.
+Earlier 23.x browsers use the injected CA directly. Both browser executables changed
+on 23.6.0, so certificate handling needs a console test.
 
 There is no SD patch file: this fusee reads no `/atmosphere/kip_patches`. A Loader
 KIP in `/atmosphere/kips` (Horizon OC's `hoc.kip`, for example) is loaded ahead of

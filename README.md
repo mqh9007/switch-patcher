@@ -27,7 +27,7 @@ A first install needs the boot zip from the release. Updates then come from the 
 3. Install `OpenPak-Switch-Patcher-<tag>.nsp` with an NSP installer (DBI, Goldleaf, Tinfoil and the like).
 4. Start **OpenPak Switch Patcher** from HOME and select **OpenPak**.
 
-On 23.6.0, Atmosphère supports booting, but OpenPak store titles (including this app) and Save Data Cloud still lack verified filesystem support. Stay on 23.5.0 if you rely on those features.
+On 23.6.0, Atmosphère supports booting, but OpenPak store titles (including this app) and Save Data Cloud still lack verified filesystem support. The 23.6.0 SSL module also has no matching system CA patch. Stay on 23.5.0 if you rely on OpenPak.
 
 Full steps are in [deploy](docs/deploy.md).
 
