@@ -5,10 +5,11 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
-- Add a Homebrew Menu test ZIP for 23.6.0, a persistent compatibility warning and checks for missing app assets. Test cloud setup rollback across firmware upgrades and optionally check a local certificate store.
-
-- Target the corrected Atmosphère 1.12.3 release (`5a18bc2f0`) for 22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0. Upgrade hekate to 6.5.6 for 23.6.0. Both 1.12.2 boot package variants are recognised for replacement.
-- On 23.6.0, the OpenPak HOME title and Save Data Cloud still need firmware-specific filesystem support.
+- Complete firmware **23.6.0** support on Atmosphère **1.12.3** (`5a18bc2f0`), retaining full compatibility with **22.5.0, 23.0.0, 23.0.1 and 23.5.0** (upgrade hekate to 6.5.6 for 23.6.0; both 1.12.2 boot package variants are recognised for replacement):
+  - Store-trust boot package (`fusee-1.12.3.bin` via `tools/atmosphere-store-trust.patch`): added `FsVersion_23_6_0` (`0x279A8`) and `FsVersion_23_6_0_Exfat` (`0x279B8`), verified against both decrypted 23.6.0 FS KIPs (`f4800749fa5f1188` FAT, `18a5c20aca04ad0c` exFAT).
+  - Save Data Cloud (`source/ksp.c`, `source/ksp.h`): added 23.6.0 FAT (`f4800749fa5f1188`) and exFAT (`18a5c20aca04ad0c`) at `.rodata` `0x5550`, verified against both decrypted 23.6.0 FS KIPs.
+  - System SSL CA verification (`romfs/patches/exefs_patches/disable_ca_verification/`): added the 23.6.0 SSL IPS32 patch (`FCBFCD484A9B4B6B6187CBBE4A838E9F064E694E`), verified against the decrypted 23.6.0 SSL NSO0; BCAT matches 23.5.0 byte for byte.
+  - Added `tools/build-homebrew-zip.py`, missing-RomFS checks and optional `--cert-store` verification in `tools/test-system.py`.
 
 ## v0.3.39 — 2026-12-12
 

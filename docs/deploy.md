@@ -1,37 +1,14 @@
 # Deploy: switch-patcher
 
-## Firmware 23.6.0 test build
-
-Use a backed-up test emuMMC with hekate 6.5.6 and the corrected Atmosphère 1.12.3
-build `5a18bc2f0`. Keep your working 23.5.0 setup separate. The Homebrew Menu
-build is for testing the network selector without installing a HOME title.
-
-1. After building the NRO, run `python3 tools/build-homebrew-zip.py --out homebrew.zip`.
-2. Extract the test ZIP at the SD root. It contains only the NRO in
-   `switch/OpenPak-Switch-Patcher/`. Leave the stock Atmosphère package in place.
-3. Boot the test emuMMC through your normal hekate entry and start **OpenPak Switch Patcher**
-   in the Homebrew Menu. Check for the 23.6.0 warning before selecting a network.
-4. To test activation, select **OpenPak** and reboot. Check account linking, News
-   and browser certificate handling. Record any error codes. Store titles and
-   Save Data Cloud remain unavailable on this firmware.
-5. To undo setup, return to the same NRO (hold **R** while opening Album if the
-   patcher changed the shortcut), choose **Nintendo** and reboot. Keep the test
-   emuMMC offline during rollback. Deleting the NRO alone does not undo setup.
-
-The system certificate store and both browser CA bundles match 23.5.0 byte for
-byte. The SSL and browser programs changed, so the file check alone cannot confirm
-live TLS behavior. To test store compatibility offline, add
-`--cert-store /path/to/ssl_TrustedCerts.bdf` to `tools/test-system.py`.
-
-## First install from the HOME menu on earlier supported firmware
+## First install from the HOME menu
 
 A stock Atmosphère console cannot launch the NSP yet: its program id is in OpenPak's `0x01FE…`
 store range with a self-signed ACID and NCA header, which only OpenPak's boot package accepts
 ([docs/install-trust.md](install-trust.md)). The app is what normally installs that
 package, so a first install starts from the boot zip on the same release:
 
-1. Needs hekate (v6.5.5 for 23.5.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
-   22.5.0, 23.0.0, 23.0.1 or 23.5.0.
+1. Needs hekate (v6.5.5 for 23.5.0, v6.5.6 for 23.6.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
+   22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It adds
    `/atmosphere/package3-openpak` (byte for byte what the app's OpenPak selection builds from
    that official package), `/bootloader/ini/openpak.ini` (hekate entries **OpenPak (emuMMC)**
@@ -42,6 +19,10 @@ package, so a first install starts from the boot zip on the same release:
    and the like; it is a plain no-rights-ID application, no ticket).
 5. Start **OpenPak Switch Patcher** from HOME and select **OpenPak**: from then on your own
    hekate entries boot OpenPak's package, and the bootstrap entry can be deleted.
+
+For offline testing without installing the HOME title, `python3 tools/build-homebrew-zip.py --out homebrew.zip`
+packages the NRO alone into `switch/OpenPak-Switch-Patcher/`. To test certificate store compatibility
+offline, add `--cert-store /path/to/ssl_TrustedCerts.bdf` to `tools/test-system.py`.
 
 ## Updates
 
@@ -68,9 +49,7 @@ console actually runs. Selecting **Nintendo** removes cleanly on *any* firmware,
 so a console updated after installing can always clean up; a console left on
 OpenPak after an update is warned at launch and pointed at that fix.
 
-On 23.6.0 the corrected Atmosphère build supports booting, but the OpenPak FS patch and Save Data Cloud remain unavailable. Use the Homebrew Menu test build instead of the HOME title.
-
-On earlier supported versions, selecting OpenPak also makes OpenPak eShop titles launch. The store serves homebrew
+Selecting OpenPak also makes OpenPak eShop titles launch on all five supported firmwares. The store serves homebrew
 as self-built NSPs with **no rights ID** (no ticket, so ES is not involved) and
 program ids `0x01FE…`. Two console checks stop those, and OpenPak's boot package
 `/atmosphere/package3-openpak` changes both:
@@ -79,18 +58,19 @@ program ids `0x01FE…`. Two console checks stop those, and OpenPak's boot packa
   signature for program ids `0x01FE000000000000`–`0x01FEFFFFFFFFFFFF` only.
 - **FS**: an Atmosphère 1.12.3 fusee with one compiled-in `nop` over the branch that
   acts on the NCA header-signature verdict, in the stock FS KIPs fusee identifies by
-  hash as 22.5.0 (`0x26938`, FAT32 and exFAT), 23.0.0 (`0x279A8`, exFAT `0x279B8`)
-  and 23.5.0 (same two offsets, verified against the decrypted KIP).
+  hash as 22.5.0 (`0x26938`, FAT32 and exFAT), 23.0.0 (`0x279A8`, exFAT `0x279B8`),
+  23.5.0 and 23.6.0 (same two offsets, verified against the decrypted KIPs).
   Any other FS is left alone.
 
 The News patches are selected by BCAT build ID. Firmware 23.6.0 uses the same BCAT
-executable as 23.5.0, so both versions select the same files. News still needs a
-live check because the SSL module changed.
+executable as 23.5.0, so both versions select the same files.
 
-The system CA patch for 23.0.0 also matches 23.5.0. **23.6.0 has a different SSL
-build with no matching system CA patch.** The browser CA patch has no 23.x builds.
-Earlier 23.x browsers use the injected CA directly. Both browser executables changed
-on 23.6.0, so certificate handling needs a console test.
+The system CA patch ships matching SSL builds for 22.5.0, 23.0.x/23.5.0 (`A60F1784…`)
+and 23.6.0 (`FCBFCD48…`, verified against the decrypted 23.6.0 SSL binary). The system
+certificate store and both browser CA bundles match 23.5.0 byte for byte; the browser CA
+patch has no 23.x builds and earlier 23.x browsers use the injected CA directly. Both
+browser executables changed on 23.6.0, so live TLS and browser behavior still need
+hardware verification on emuMMC before tagging a release.
 
 There is no SD patch file: this fusee reads no `/atmosphere/kip_patches`. A Loader
 KIP in `/atmosphere/kips` (Horizon OC's `hoc.kip`, for example) is loaded ahead of
@@ -128,13 +108,13 @@ offered there.
 
 ## Save Data Cloud
 
-On firmware **23.0.0/23.0.1/23.5.0**, selecting OpenPak also lets the console's FS accept save-transfer
+On firmware **23.0.0/23.0.1/23.5.0/23.6.0**, selecting OpenPak also lets the console's FS accept save-transfer
 key-seed packages signed by OpenPak's saves server: `openpak.nro` reads the 256-byte retail FS
 KSP modulus from `sdmc:/config/openpak/ksp-retail-modulus.bin`, or automatically extracts and
 caches it from the console's `BuiltInSystem` `package2` archive using `sdmc:/switch/prod.keys`
 ([player setup](https://docs.openpak.org/players/setup/switch/#cloud-saves)). hekate swaps FS's
 KeySeedPackage-signing modulus (`.rodata` `0x5550`, 256 bytes) for OpenPak's at every boot. Two edits do it:
-OpenPak's `[FS:34383ee799926340]`/`[FS:fdaf163288e10805]`/`[FS:01ed6b874c1fef41]`/`[FS:7b902837f2002749]`
+OpenPak's `[FS:34383ee799926340]`/`[FS:fdaf163288e10805]`/`[FS:01ed6b874c1fef41]`/`[FS:7b902837f2002749]`/`[FS:f4800749fa5f1188]`/`[FS:18a5c20aca04ad0c]`
 sections in `bootloader/patches.ini` (appended; everything else in the file kept byte for byte), and
 `kip1patch=openpak_ksp` in the hekate launch entries that boot the MMC the app runs on (never a
 `stock=1` entry). If both `ksp-retail-modulus.bin` and valid `prod.keys` are absent, only Save Data Cloud is

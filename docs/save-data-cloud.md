@@ -1,6 +1,6 @@
 # Save Data Cloud — the console's FS trusts OpenPak's key-seed packages
 
-*Firmware 23.0.0 / 23.0.1 / 23.5.0, hekate (checked against v6.5.4; 23.5.0 needs v6.5.5).
+*Firmware 23.0.0 / 23.0.1 / 23.5.0 / 23.6.0, hekate (checked against v6.5.4; 23.5.0 needs v6.5.5, 23.6.0 needs v6.5.6).
 v0.3.23 corrects retail key selection; v0.3.22 installed the patch but targeted the development key.
 Host installation tests pass. Full save restore and upload still need hardware validation.*
 
@@ -20,8 +20,10 @@ patched console, the same trade as BCAT under the News key.
 | 23.0.x exFAT `010000000000081b` | `fdaf163288e10805` | `0x1ef550` | `0x5550` |
 | 23.5.0 FAT `0100000000000819` | `01ed6b874c1fef41` | `0x1e4550` | `0x5550` |
 | 23.5.0 exFAT `010000000000081b` | `7b902837f2002749` | `0x1ef550` | `0x5550` |
+| 23.6.0 FAT `0100000000000819` | `f4800749fa5f1188` | `0x1e6550` | `0x5550` |
+| 23.6.0 exFAT `010000000000081b` | `18a5c20aca04ad0c` | `0x1f1550` | `0x5550` |
 
-23.0.0 and 23.0.1 ship the same two FS KIPs. All four builds carry byte-identical moduli at that
+23.0.0 and 23.0.1 ship the same two FS KIPs. All six builds carry byte-identical moduli at that
 offset (each verified unique in its image).
 
 ### Hardware verification and the v0.3.23 correction
@@ -48,12 +50,12 @@ compiled-in fusée `AddPatch` does nothing there. patches.ini is therefore the r
 this console, and it keeps working if the console goes back to stock Atmosphère. The fusée route in
 fs-transfer.md §6.3-interim only covers a standalone fusée boot and is not built.
 
-**Selecting OpenPak** (on 23.0.0/23.0.1/23.5.0) does two things, in this order:
+**Selecting OpenPak** (on 23.0.0/23.0.1/23.5.0/23.6.0) does two things, in this order:
 
 1. Appends OpenPak's block to `bootloader/patches.ini` (creating the file if there is none):
 
    ```
-   # OpenPak Save Data Cloud (openpak.nro): firmware 23.0.x/23.5.0 FS trusts OpenPak's save transfer key.
+   # OpenPak Save Data Cloud (openpak.nro): firmware 23.0.x/23.5.0/23.6.0 FS trusts OpenPak's save transfer key.
    # OpenPak Save Data Cloud: undo by selecting Nintendo in OpenPak, or delete these lines and every kip1patch=openpak_ksp in bootloader/hekate_ipl.ini.
    [FS:34383ee799926340]
    .openpak_ksp=1:0x5550:0x40:<retail 0x00-0x3F>,<OpenPak 0x00-0x3F>
@@ -65,6 +67,10 @@ fs-transfer.md §6.3-interim only covers a standalone fusée boot and is not bui
    [FS:01ed6b874c1fef41]
    (the same four lines)
    [FS:7b902837f2002749]
+   (the same four lines)
+   [FS:f4800749fa5f1188]
+   (the same four lines)
+   [FS:18a5c20aca04ad0c]
    (the same four lines)
    # OpenPak Save Data Cloud ends here.
    ```
@@ -95,8 +101,8 @@ end writes nothing.
 
 ## Safety
 
-- **Firmware gate.** Save Data Cloud is set up only when `setsys` reports 23.0.0, 23.0.1 or 23.5.0. The
-  `[FS:…]` sections only match those four KIP hashes, so on any other FS hekate skips them.
+- **Firmware gate.** Save Data Cloud is set up only when `setsys` reports 23.0.0, 23.0.1, 23.5.0 or 23.6.0. The
+  `[FS:…]` sections only match those six KIP hashes, so on any other FS hekate skips them.
 - **hekate checks the bytes it replaces.** Each line carries the retail bytes (`src`). hekate writes
   `dst` only if the KIP holds `src` (or already `dst`). Otherwise it prints "Patch mismatch" and
   stops. A wrong `src` cannot corrupt FS; a wrong `dst` would only break save-cloud verification.
@@ -150,7 +156,7 @@ OpenPak's modulus (`dst`) is its public key; the saves server holds the private 
 - **Replacing `patches.ini` wholesale while OpenPak is on** (some sigpatch packs do) removes the
   sections while the entry still asks for them, which leads to the same prompt. Select OpenPak
   again afterwards: the block is appended to the new file.
-- **hekate must know the FS** (23.0.0 is in hekate 6.5.4's built-in table, 23.5.0 needs 6.5.5).
+- **hekate must know the FS** (23.0.0 is in hekate 6.5.4's built-in table, 23.5.0 needs 6.5.5, 23.6.0 needs 6.5.6).
   The emuMMC patch keys off the built-in entry, and OpenPak's section merges into it.
 
 ## Recovery without the console (PC card reader)

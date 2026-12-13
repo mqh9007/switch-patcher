@@ -85,9 +85,10 @@ if os.path.exists(key23):
     check(len(k23) == 1 and k23[0][0] == 0x225254 and k23[0][1] == k22[0][1],
           "bcat_key 23.x must write the same OpenPak modulus at 0x225254")
 
-# 1c. The same three patches for 23.5.0's bcat (4D80DF3395AEEF4E...): the code
-# layout is unchanged, so both edge-token skips sit at the 23.0.x offsets; the
-# key moved with .rodata (+0x1000 to 0x226254). Same OpenPak modulus everywhere.
+# 1c. The same three patches for 23.5.0 and 23.6.0's bcat (4D80DF3395AEEF4E...,
+# byte-identical between 23.5.0 and 23.6.0): the code layout is unchanged, so both
+# edge-token skips sit at the 23.0.x offsets; the key moved with .rodata (+0x1000
+# to 0x226254). Same OpenPak modulus everywhere.
 BCAT_235 = "4D80DF3395AEEF4E747EF9733A6AD246C8F384CE" + "0" * 24
 check(len(BCAT_235) == 64, f"BCAT_235 build id must be 64 hex chars, got {len(BCAT_235)}")
 list235 = os.path.join(ROOT, "romfs/patches/exefs_patches/openpak_news_list_no_dauth", BCAT_235 + ".ips")
@@ -108,6 +109,25 @@ if os.path.exists(key235):
     k235 = parse_ips(key235)
     check(len(k235) == 1 and k235[0][0] == 0x226254 and k235[0][1] == k22[0][1],
           "bcat_key 23.5.0 must write the same OpenPak modulus at 0x226254")
+
+# 1d. SSL CA-verification patches for 23.0.x/23.5.0 (A60F1784...) and 23.6.0 (FCBFCD48...):
+#     both 40-char and 64-char zero-padded IPS32 files ship with the exact three records
+#     from swipc_patches.json.
+SSL_23_RECS = [
+    (0x1081E8, bytes.fromhex("080080d2")),
+    (0x109234, bytes.fromhex("13000014")),
+    (0x109288, bytes.fromhex("08000852")),
+]
+for label, bid in (
+    ("23.0.x/23.5.0", "A60F17844E189167A4E4768F9F15ACF0A9619384"),
+    ("23.6.0", "FCBFCD484A9B4B6B6187CBBE4A838E9F064E694E"),
+):
+    for name in (bid, bid.ljust(64, "0")):
+        ssl_ips = os.path.join(ROOT, "romfs/patches/exefs_patches/disable_ca_verification", name + ".ips")
+        check(os.path.exists(ssl_ips), f"disable_ca_verification {label} ({name}) IPS missing")
+        if os.path.exists(ssl_ips):
+            recs = parse_ips32(ssl_ips)
+            check(recs == SSL_23_RECS, f"disable_ca_verification {label} ({name}) records unexpected: {recs!r}")
 
 # 2. News memory-download patch still there and well-formed (gating unchanged).
 dauth_ips = os.path.join(

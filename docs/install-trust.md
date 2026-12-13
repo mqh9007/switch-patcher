@@ -1,6 +1,6 @@
 # Store installs — console trust for OpenPak store titles
 
-*Firmware 22.5.0, 23.0.x and 23.5.0, Atmosphère 1.12.3 (build `5a18bc2f0`), hekate →
+*Firmware 22.5.0, 23.0.x, 23.5.0 and 23.6.0, Atmosphère 1.12.3 (build `5a18bc2f0`), hekate →
 `pkg3=atmosphere/package3-openpak` (fusee).
 Shipped in v0.3.15. Proven on hardware 2026-10-04: the package this NRO builds
 (`package3-openpak-store`, sha256 `4e2ac49b…19530e2`) booted tobagin's console (emuMMC, through
@@ -70,14 +70,16 @@ NSOs only. So the patch is compiled into OpenPak's fusee, one offset per FS it i
 | `23_0_0_Exfat` (`fdaf1632…`) | `0x278B8` | `0x279B8` | `00 24 00 36` → `1F 20 03 D5` |
 | `23_5_0` (`01ed6b87…`) | `0x278A8` | `0x279A8` | `00 24 00 36` → `1F 20 03 D5` |
 | `23_5_0_Exfat` (`7b902837…`) | `0x278B8` | `0x279B8` | `00 24 00 36` → `1F 20 03 D5` |
+| `23_6_0` (`f4800749…`) | `0x278A8` | `0x279A8` | `00 24 00 36` → `1F 20 03 D5` |
+| `23_6_0_Exfat` (`18a5c20a…`) | `0x278B8` | `0x279B8` | `00 24 00 36` → `1F 20 03 D5` |
 
 The 22.5.0 address was derived from the decrypted KIP as above (exFAT's is the same per the public
 FS patch database). The 23.0.0 addresses are the same branch per the public FS patch database
 (`borntohonk/Switch-Ghidra-Guides`, `fs_kip_patches.txt`), whose FS hashes are the ones
 Atmosphère 1.12.0 identifies; they were not yet checked against the decrypted KIP when written.
-The 23.5.0 addresses are the same branch at the same addresses, verified against the decrypted
-KIP (the public rule reproduces the 23.0.0 rows exactly and yields these uniquely; the header-1
-modulus anchor and the verify-call disassembly agree). 23.0.1 ships the
+The 23.5.0 and 23.6.0 addresses are the same branch at the same addresses, verified against the decrypted
+KIPs (header-1 modulus anchor at `.rodata + 0x4907`, unique `adrp`/`add` reference and verify-call
+disassembly agree). 23.0.1 ships the
 same FS as 23.0.0. fusee identifies FS by the KIP's hash, so on any other FS nothing is patched
 and store titles do not mount.
 The other way, a whole pre-patched `FS.kip1` in `/atmosphere/kips`, is ruled out twice: it is
@@ -107,7 +109,7 @@ gets its new offset and size, each KIP meta (meta 0 = emummc) its offset, size a
 sits at `0x7C0000`, at most `0x20000`, zero padded, its size field updated. Every meta hash, the
 existing layout and every input are checked before a byte changes. fusee's two MTC overlays
 stay as they are: a build from these sources produces identical ones. `make test` builds the
-package from the official one and requires sha256 `be2e9e11…` (`tools/test-system.py`; the
+package from the official one and requires sha256 `418fbfc4…` (`tools/test-system.py`; the
 official package is a local input from the workspace, skipped where absent). New bytes need a
 new hardware boot before release.
 
@@ -189,9 +191,9 @@ original is `/switch/openpak/system/boot.original`). Nothing here changes the NA
 ## Provenance
 
 The 22.5.0 FS offset comes from owner-local 22.5.0 binaries (`firmware-check`),
-the 23.0.0 ones from the public FS patch database (above), the 23.5.0 ones from owner-local
-23.5.0 binaries (`firmware-check`: same branch at the same addresses, confirmed by
-the public rule, the header-1 modulus anchor and the verify-call disassembly), and the Loader
+the 23.0.0 ones from the public FS patch database (above), the 23.5.0 and 23.6.0 ones from owner-local
+23.5.0/23.6.0 binaries (same branch at the same addresses, confirmed by the header-1 modulus anchor
+and verify-call disassembly), and the Loader
 reasoning from the Atmosphère source (the ACID check reads the same in 1.11.2 through 1.12.3);
 workspace notes in `private notes`. No Nintendo code is copied or shipped: the bundled files are
 Atmosphère (GPL) builds, and the FS change is four bytes fusee writes at boot.

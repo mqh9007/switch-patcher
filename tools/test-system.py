@@ -46,7 +46,7 @@ if a.old_store_package3:
 # What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
 PREVIOUS_SHA='e92fe760db5a1e4e8cf35768267f6617501fc924276a09a3a6859046bb0011c7'
-STORE_SHA='b16460d8426a724f3b5e7c9e7fd3f536a397ba6f0ff72cd9bade39d5800bb3c0'
+STORE_SHA='418fbfc44f25f36b5c6a4eef82f2125a561019c60bfd2b0df74f15672aca53b9'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
@@ -525,23 +525,23 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         def asks(entry):
             return b'[%s]\npkg3=atmosphere/package3-openpak\nkip1patch=openpak_ksp\n'%entry in boot.read_bytes()
         # Another firmware: OpenPak goes on, Save Data Cloud does not, and says why.
-        for version in (b'22.5.0', b'23.6.0'):
-            fw.value=version
-            assert api.openpak_system_install(err,256),err.value
-            assert version in api.openpak_ksp_note() and patches.read_bytes()==user
-            assert boot.read_bytes()==openpak and b'kip1patch=openpak_ksp' not in boot.read_bytes()
-            assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl
+        fw.value=b'22.5.0'
+        assert api.openpak_system_install(err,256),err.value
+        assert b'needs firmware 23.0.0, 23.0.1, 23.5.0 or 23.6.0' in api.openpak_ksp_note() and patches.read_bytes()==user
+        assert boot.read_bytes()==openpak and b'kip1patch=openpak_ksp' not in boot.read_bytes()
+        assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl
         # 23.0.1 on emuMMC: their sigpatches kept, ours after them; only the emuMMC entry asks.
         fw.value=b'23.0.1';emu.value=True
         assert api.openpak_system_install(err,256),err.value
         assert api.openpak_ksp_note()==b'',api.openpak_ksp_note()
         p=patches.read_bytes()
-        assert p.startswith(user) and p.count(b'.openpak_ksp=1:0x')==16 and b'[FS:fdaf163288e10805]\n' in p
+        assert p.startswith(user) and p.count(b'.openpak_ksp=1:0x')==24 and b'[FS:fdaf163288e10805]\n' in p
         assert b'[FS:01ed6b874c1fef41]\n' in p and b'[FS:7b902837f2002749]\n' in p
+        assert b'[FS:f4800749fa5f1188]\n' in p and b'[FS:18a5c20aca04ad0c]\n' in p
         assert asks(b'CFW (emuMMC)') and not asks(b'CFW (sysMMC)') and boot.read_bytes().count(b'openpak_ksp')==1
         assert (state/'boot.managed').read_bytes()==boot.read_bytes() and (state/'patches.ini.previous').read_bytes()==user
         assert b'+ kip1patch=openpak_ksp' in log.read_bytes() and b'+ [FS:34383ee799926340]' in log.read_bytes()
-        assert b'+ [FS:7b902837f2002749]' in log.read_bytes()
+        assert b'+ [FS:7b902837f2002749]' in log.read_bytes() and b'+ [FS:18a5c20aca04ad0c]' in log.read_bytes()
         st=patches.stat()
         assert api.openpak_system_install(err,256),err.value                   # re-apply: nothing rewritten
         assert patches.stat().st_mtime_ns==st.st_mtime_ns and asks(b'CFW (emuMMC)')
@@ -553,22 +553,26 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert api.openpak_system_install(err,256),err.value
         assert asks(b'CFW (sysMMC)') and not asks(b'CFW (emuMMC)') and boot.read_bytes().count(b'openpak_ksp')==1
         assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
-        # 23.5.0 on emuMMC: the same four sections (both firmwares' KIPs), one entry asking.
+        # 23.5.0 and 23.6.0 on emuMMC: all six sections (23.0.x, 23.5.0, 23.6.0 KIPs), one entry asking.
+        for version in (b'23.5.0', b'23.6.0'):
+            fw.value=version;emu.value=True
+            assert api.openpak_system_install(err,256),err.value
+            assert api.openpak_ksp_note()==b'',api.openpak_ksp_note()
+            p=patches.read_bytes()
+            assert p.startswith(user) and p.count(b'.openpak_ksp=1:0x')==24
+            assert b'[FS:34383ee799926340]\n' in p and b'[FS:01ed6b874c1fef41]\n' in p
+            assert b'[FS:f4800749fa5f1188]\n' in p and b'[FS:18a5c20aca04ad0c]\n' in p
+            assert asks(b'CFW (emuMMC)') and boot.read_bytes().count(b'openpak_ksp')==1
+            assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
+        # An upgrade from 23.5.0 to 23.6.0 keeps Save Data Cloud active and rolls back cleanly.
         fw.value=b'23.5.0';emu.value=True
-        assert api.openpak_system_install(err,256),err.value
-        assert api.openpak_ksp_note()==b'',api.openpak_ksp_note()
-        p=patches.read_bytes()
-        assert p.startswith(user) and p.count(b'.openpak_ksp=1:0x')==16
-        assert b'[FS:34383ee799926340]\n' in p and b'[FS:01ed6b874c1fef41]\n' in p
-        assert asks(b'CFW (emuMMC)') and boot.read_bytes().count(b'openpak_ksp')==1
-        assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
-        # An upgrade from 23.5.0 must drop the old cloud request and preserve user settings.
         assert api.openpak_system_install(err,256) and asks(b'CFW (emuMMC)')
         fw.value=b'23.6.0'
         assert api.openpak_system_install(err,256),err.value
-        assert boot.read_bytes()==openpak and b'23.6.0' in api.openpak_ksp_note()
+        assert api.openpak_ksp_note()==b'' and asks(b'CFW (emuMMC)')
+        assert b'[FS:f4800749fa5f1188]\n' in patches.read_bytes() and b'[FS:18a5c20aca04ad0c]\n' in patches.read_bytes()
         assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
-        print('PASS: 23.6.0 clean install, 23.5.0 upgrade and rollback without a stale cloud request')
+        print('PASS: 23.6.0 clean install, 23.5.0 -> 23.6.0 upgrade and rollback with Save Data Cloud')
         fw.value=b'23.0.1'
         # No patches.ini: created, and deleted again by Nintendo.
         emu.value=True;patches.unlink()
@@ -603,13 +607,13 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert api.openpak_system_install(err,256) and b'dry run' in api.openpak_ksp_note()
         assert patches.read_bytes()==user and b'openpak_ksp' not in boot.read_bytes()
         text=log.read_bytes()
-        assert b'(dry run, set by /switch/openpak/save-data-cloud.dry-run; nothing written)' in text and b'+ kip1patch=openpak_ksp' in text and text.count(b'+ .openpak_ksp=')==16
+        assert b'(dry run, set by /switch/openpak/save-data-cloud.dry-run; nothing written)' in text and b'+ kip1patch=openpak_ksp' in text and text.count(b'+ .openpak_ksp=')==24
         assert api.openpak_system_remove(err,256);dry.unlink()
         fw.value=b''
-        print('PASS: Save Data Cloud: 23.0.x/23.5.0 only, entries of this MMC only (never stock), sigpatches kept, re-apply '
-              'idempotent, Nintendo removes all four, absent file deleted again, foreign/unreadable files kept, dry run')
+        print('PASS: Save Data Cloud: 23.0.x/23.5.0/23.6.0 only, entries of this MMC only (never stock), sigpatches kept, re-apply '
+              'idempotent, Nintendo removes all six, absent file deleted again, foreign/unreadable files kept, dry run')
         # An explicit rehearsal build: every run is a dry run, with or without the file. The log names
-        # both FS sections and the entry; the screen note says where the log is; nothing is written.
+        # all six FS sections and the entry; the screen note says where the log is; nothing is written.
         api=rehearsal
         rfw=(c.c_char*16).in_dll(api,'openpak_test_firmware');remu=c.c_bool.in_dll(api,'openpak_test_emummc')
         c.c_char_p.in_dll(api,'openpak_root').value=root_bytes
@@ -617,7 +621,7 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         rfw.value=b'22.5.0';remu.value=True
         assert api.openpak_system_install(err,256),err.value
         assert api.openpak_ksp_note()==b'Save Data Cloud dry run stopped early, nothing written: /switch/openpak/system/save-data-cloud.log'
-        assert b'result: Save Data Cloud needs firmware 23.0.0, 23.0.1 or 23.5.0; this console runs 22.5.0.' in log.read_bytes()
+        assert b'result: Save Data Cloud needs firmware 23.0.0, 23.0.1, 23.5.0 or 23.6.0; this console runs 22.5.0.' in log.read_bytes()
         assert patches.read_bytes()==user and boot.read_bytes()==openpak
         assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl
         rfw.value=b'23.0.1'
@@ -630,14 +634,15 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             assert not (state/'patches.ini.previous').exists() and not (state/'patches.absent').exists()
             text=log.read_bytes()
             assert text.startswith(b'OpenPak Save Data Cloud: enable (dry run, set by this build; nothing written)\n'),text
-            assert b'firmware 23.0.1, running on emuMMC' in text and text.count(b'+ .openpak_ksp=')==16
+            assert b'firmware 23.0.1, running on emuMMC' in text and text.count(b'+ .openpak_ksp=')==24
             assert b'+ [FS:34383ee799926340]' in text and b'+ [FS:fdaf163288e10805]' in text
             assert b'+ [FS:01ed6b874c1fef41]' in text and b'+ [FS:7b902837f2002749]' in text
+            assert b'+ [FS:f4800749fa5f1188]' in text and b'+ [FS:18a5c20aca04ad0c]' in text
             assert b'+ kip1patch=openpak_ksp' in text and b'boot entries asking for openpak_ksp: [CFW (emuMMC)]\n' in text
             assert api.openpak_system_remove(err,256),err.value
             assert boot.read_bytes()==ipl and patches.read_bytes()==user
         dry.unlink();rfw.value=b''
-        print('PASS: Save Data Cloud rehearsal build: explicit dry run (file or not), log names all four FS sections and the entry, '
+        print('PASS: Save Data Cloud rehearsal build: explicit dry run (file or not), log names all six FS sections and the entry, '
               'nothing written, an early stop still says dry run')
 
         # Runtime FS modulus extraction from BuiltInSystem package2 + sdmc:/switch/prod.keys.
@@ -705,7 +710,7 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert api.openpak_system_install(err,256),err.value
         assert api.openpak_ksp_note()==b'',api.openpak_ksp_note()
         assert (root/'config/openpak/ksp-retail-modulus.bin').read_bytes()==expected_mod
-        assert patches.read_bytes().count(b'.openpak_ksp=1:0x')==16
+        assert patches.read_bytes().count(b'.openpak_ksp=1:0x')==24
         assert b'kip1patch=openpak_ksp' in boot.read_bytes()
         assert api.openpak_system_remove(err,256) and patches.read_bytes()==user and boot.read_bytes()==ipl
         print('PASS: Save Data Cloud runtime extraction: missing/wrong prod.keys, dry run does not cache, valid prod.keys extracts and caches modulus')

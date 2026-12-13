@@ -24,7 +24,7 @@ loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
     FS KIP, applied only to an FS fusee identifies by hash: a tbz w0,#0 after the NCA header-1
     RSA verify becomes 1F 20 03 D5 (nop) at offset 0x26938 (FS 22.5.0, FAT32 and exFAT),
     0x279A8 (FS 23.0.0) or 0x279B8 (FS 23.0.0 exFAT), 0x279A8 (FS 23.5.0) or
-    0x279B8 (FS 23.5.0 exFAT).
+    0x279B8 (FS 23.5.0 exFAT), 0x279A8 (FS 23.6.0) or 0x279B8 (FS 23.6.0 exFAT).
   Built with tools/build-system-module.sh: Atmosphere 1.12.3 with
   tools/atmosphere-ssl.patch, tools/atmosphere-store-trust.patch and
   tools/atmosphere-ip-redirect.patch applied, git stamp pinned to -5a18bc2-dirty, devkitARM r68
@@ -34,7 +34,7 @@ loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
   build path in the debug information); a second build has not been compared yet.
   sha256 ams_mitm-1.12.3.kip 4164f664239029ba442acba73fce909fc7e4c9dd3e513df718fe26e89996563e
   sha256 loader-1.12.3.kip   8cc414a12eed7648be5986839577e6d0505ab3d6dbae90f3b2854b9738db8f46
-  sha256 fusee-1.12.3.bin    bd2ae5658dd9ebb7ad36a9baf0aa536f2ce710276558bddbe39754a18a69321f
+  sha256 fusee-1.12.3.bin    35394457e43de851620645bb6982527c12cc4ff349169c5a628264e97b59bdd8
   fusee.bin is used with the MTC overlays already in the official package3 (unchanged since
   1.11.2: 2aa383a6…/e0b1784a… through 1.12.3);
   a build from these sources produces the same overlays, and the build script checks that.

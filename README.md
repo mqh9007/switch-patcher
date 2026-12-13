@@ -20,13 +20,9 @@ OpenPak's Switch Patcher.
 
 ## Install
 
-**Firmware 23.6.0** has a [Homebrew Menu test build](docs/deploy.md#firmware-2360-test-build).
-It opens the network selector without an NSP. HOME titles and cloud saves remain unavailable,
-and live TLS behavior needs verification. Keep a working 23.5.0 setup for regular use.
+A first install needs the boot zip from the release. Updates then come from the OpenPak eShop.
 
-On earlier supported firmware, a first install needs the boot zip from the release. Updates then come from the OpenPak eShop.
-
-1. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It needs [hekate](https://github.com/CTCaer/hekate/releases/tag/v6.5.6) (6.5.6 for 23.6.0), [Atmosphère 1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/1.12.3) (corrected build `5a18bc2f0`) in `/atmosphere/package3`, and firmware 22.5.0, 23.0.0, 23.0.1 or 23.5.0.
+1. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It needs [hekate](https://github.com/CTCaer/hekate/releases/tag/v6.5.6) (6.5.5 for 23.5.0, 6.5.6 for 23.6.0), [Atmosphère 1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/1.12.3) (corrected build `5a18bc2f0`) in `/atmosphere/package3`, and firmware 22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Boot **OpenPak (emuMMC)** from hekate's *More configs*.
 3. Install `OpenPak-Switch-Patcher-<tag>.nsp` with an NSP installer (DBI, Goldleaf, Tinfoil and the like).
 4. Start **OpenPak Switch Patcher** from HOME and select **OpenPak**.

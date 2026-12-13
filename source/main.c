@@ -141,7 +141,6 @@ static void draw_item(int x, int y, int w, int h, bool selected,
 
 // What the online check at launch had to say ("" = it went through).
 static char net_note[128];
-static bool limited_firmware;
 // Set after enable when a KIP in /atmosphere/kips takes the place of OpenPak's Loader.
 static char loader_note[160];
 // What the Album does now, after enable; why override_config.ini was left alone, after either.
@@ -163,9 +162,7 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
     // Header
     draw_mark(margin, 48, 56);
     txt_draw(margin + 74, 50, PX_TITLE, TXT_LEFT, STRONG, "OpenPak Switch Patcher");
-    txt_draw(margin + 76, 92, PX_LABEL, TXT_LEFT, limited_firmware ? WARN : MUTED, "%s",
-             limited_firmware ? "23.6.0 test mode   •   Store titles and cloud saves unavailable. TLS unverified."
-                              : "Network selector");
+    txt_draw(margin + 76, 92, PX_LABEL, TXT_LEFT, MUTED, "Network selector");
 
     const char *pill = on ? "OPENPAK" : "NINTENDO";
     int pill_w = txt_width(PX_LABEL, "%s", pill) + 40;
@@ -279,7 +276,6 @@ int main(void) {
     bool on = openpak_enabled();
     char firmware[64] = "";
     bool supported = openpak_firmware_supported(firmware, sizeof(firmware));
-    limited_firmware = !strcmp(firmware, "23.6.0");
     // Online check first, so what the tool would install is openpak.org's current set.
     render(OPENPAK_SERVER, on, on ? IT_OPENPAK : IT_NINTENDO, "Checking openpak.org for network updates...", false, false);
     openpak_network_refresh(net_note, sizeof(net_note));

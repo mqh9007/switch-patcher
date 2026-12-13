@@ -83,6 +83,8 @@ static const struct ksp_target ksp_targets[] = {
     {"fdaf163288e10805", 0x5550},   // 23.0.x exFAT
     {"01ed6b874c1fef41", 0x5550},   // 23.5.0 FAT
     {"7b902837f2002749", 0x5550},   // 23.5.0 exFAT
+    {"f4800749fa5f1188", 0x5550},   // 23.6.0 FAT
+    {"18a5c20aca04ad0c", 0x5550},   // 23.6.0 exFAT
 };
 #define KSP_TARGET_COUNT ((int)(sizeof(ksp_targets) / sizeof(ksp_targets[0])))
 
@@ -90,7 +92,7 @@ static const char marker[] = "# OpenPak Save Data Cloud";
 static const char patch_line[] = "." OPENPAK_KSP_PATCH "=";
 
 bool openpak_ksp_firmware(const char *v) {
-    return v && (!strcmp(v, "23.0.0") || !strcmp(v, "23.0.1") || !strcmp(v, "23.5.0"));
+    return v && (!strcmp(v, "23.0.0") || !strcmp(v, "23.0.1") || !strcmp(v, "23.5.0") || !strcmp(v, "23.6.0"));
 }
 
 typedef struct { size_t at, end, next; } line_t;   // [at,end): the text, no "\r\n"; next: the line after
@@ -224,7 +226,7 @@ int openpak_ksp_patches_build_for(const uint8_t *s, size_t n, bool enable,
         if (overflow) { free(o.b); goto done; }
         const char *eol = eol_of(s, n);
         if (o.n && o.b[o.n - 1] != '\n') puts_(&o, eol);
-        puts_(&o, marker); puts_(&o, " (openpak.nro): firmware 23.0.x/23.5.0 FS trusts OpenPak's save transfer key."); puts_(&o, eol);
+        puts_(&o, marker); puts_(&o, " (openpak.nro): firmware 23.0.x/23.5.0/23.6.0 FS trusts OpenPak's save transfer key."); puts_(&o, eol);
         puts_(&o, marker); puts_(&o, ": undo by selecting Nintendo in OpenPak, or delete these lines and every "
                               "kip1patch=" OPENPAK_KSP_PATCH " in bootloader/hekate_ipl.ini."); puts_(&o, eol);
         for (int f = 0; f < target_count; ++f) {

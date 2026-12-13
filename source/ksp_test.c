@@ -163,9 +163,8 @@ int main(void) {
     assert(memcmp(test_retail, openpak_ksp_openpak, 256));
     assert(openpak_ksp_openpak[0] & 0x80 && openpak_ksp_openpak[255] & 1);
 
-    assert(openpak_ksp_firmware("23.0.0") && openpak_ksp_firmware("23.0.1") && openpak_ksp_firmware("23.5.0"));
-    assert(!openpak_ksp_firmware("23.6.0"));
-    assert(!openpak_ksp_firmware("22.5.0") && !openpak_ksp_firmware("23.0.2") && !openpak_ksp_firmware("23.5.1"));
+    assert(openpak_ksp_firmware("23.0.0") && openpak_ksp_firmware("23.0.1") && openpak_ksp_firmware("23.5.0") && openpak_ksp_firmware("23.6.0"));
+    assert(!openpak_ksp_firmware("22.5.0") && !openpak_ksp_firmware("23.0.2") && !openpak_ksp_firmware("23.5.1") && !openpak_ksp_firmware("23.6.1"));
     assert(!openpak_ksp_firmware("") && !openpak_ksp_firmware(NULL));
 
     // Missing runtime modulus refused on enable, allowed on disable.
@@ -181,10 +180,16 @@ int main(void) {
     assert(strstr(o, "[FS:fdaf163288e10805]\n.openpak_ksp=1:0x5550:0x40:80"));
     assert(strstr(o, "[FS:01ed6b874c1fef41]\n.openpak_ksp=1:0x5550:0x40:80"));
     assert(strstr(o, "[FS:7b902837f2002749]\n.openpak_ksp=1:0x5550:0x40:80"));
+    assert(strstr(o, "[FS:f4800749fa5f1188]\n.openpak_ksp=1:0x5550:0x40:80"));
+    assert(strstr(o, "[FS:18a5c20aca04ad0c]\n.openpak_ksp=1:0x5550:0x40:80"));
 
     char *block_copy = strdup(o);
-    static const char *const hashes[4] = {"34383ee799926340", "fdaf163288e10805", "01ed6b874c1fef41", "7b902837f2002749"};
-    for (int h = 0; h < 4; ++h) {
+    static const char *const hashes[6] = {
+        "34383ee799926340", "fdaf163288e10805",
+        "01ed6b874c1fef41", "7b902837f2002749",
+        "f4800749fa5f1188", "18a5c20aca04ad0c",
+    };
+    for (int h = 0; h < 6; ++h) {
         uint8_t *sec[3];
         for (int i = 0; i < 3; ++i) { sec[i] = malloc(0x10000); memset(sec[i], 0x5a + i, 0x10000); }
         memcpy(sec[1] + 0x5550, test_retail, 256);
