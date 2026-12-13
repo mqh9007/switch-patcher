@@ -20,6 +20,7 @@ scratch=repo.parents[3]/'scratch'
 def local(p):
     return p if p.is_file() else None
 parser=argparse.ArgumentParser()
+parser.add_argument('--cert-store',type=Path,help='check a local firmware ssl_TrustedCerts.bdf without modifying it')
 parser.add_argument('--package3',type=Path,
                     default=local(scratch/'ams-1.12.3/atmosphere/package3'))
 # No default: the package that booted (package3-openpak-store-dnsfix) predates the bsd_mitm ip-redirect KIP; pass --store-package3 once a build with it has booted.
@@ -93,6 +94,18 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     assert not api.openpak_package_build(bad,0x800000,kip,len(kip),None,0,None,0)
     assert not api.openpak_package_build(bad,0x800000,kip,len(kip),loader,len(loader),fusee,len(fusee))
     api.openpak_store_is_ours.restype=c.c_bool;api.openpak_store_is_ours.argtypes=[c.c_void_p,c.c_size_t,c.c_void_p,c.c_size_t]
+    if a.cert_store:
+        stock=a.cert_store.read_bytes()
+        root_ca=(repo/'romfs/ca.der').read_bytes()
+        overlay=transform_with(stock,root_ca)
+        assert overlay and api.openpak_store_is_ours(overlay,len(overlay),root_ca,len(root_ca))
+        count=struct.unpack_from('<I',stock,4)[0]
+        for i in range(count):
+            pos=8+16*i
+            if struct.unpack_from('<I',stock,pos)[0]!=1033:
+                assert stock[pos:pos+16]==overlay[pos:pos+16]
+        assert stock[8+16*count:]==overlay[8+16*count:len(stock)]
+        print('PASS: firmware certificate store retained all other entries and original data')
     assert not api.openpak_store_is_ours(source,len(source),ca,len(ca))          # stock: 1033 is the old root
     assert api.openpak_store_is_ours(result,len(result),ca,len(ca))              # our overlay read back
     assert not api.openpak_store_is_ours(result,len(result),b'other cert',10)   # someone else's CA in 1033
@@ -512,11 +525,12 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         def asks(entry):
             return b'[%s]\npkg3=atmosphere/package3-openpak\nkip1patch=openpak_ksp\n'%entry in boot.read_bytes()
         # Another firmware: OpenPak goes on, Save Data Cloud does not, and says why.
-        fw.value=b'22.5.0'
-        assert api.openpak_system_install(err,256),err.value
-        assert b'needs firmware 23.0.0, 23.0.1 or 23.5.0' in api.openpak_ksp_note() and patches.read_bytes()==user
-        assert boot.read_bytes()==openpak and b'kip1patch=openpak_ksp' not in boot.read_bytes()
-        assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl
+        for version in (b'22.5.0', b'23.6.0'):
+            fw.value=version
+            assert api.openpak_system_install(err,256),err.value
+            assert version in api.openpak_ksp_note() and patches.read_bytes()==user
+            assert boot.read_bytes()==openpak and b'kip1patch=openpak_ksp' not in boot.read_bytes()
+            assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl
         # 23.0.1 on emuMMC: their sigpatches kept, ours after them; only the emuMMC entry asks.
         fw.value=b'23.0.1';emu.value=True
         assert api.openpak_system_install(err,256),err.value
@@ -548,6 +562,13 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert b'[FS:34383ee799926340]\n' in p and b'[FS:01ed6b874c1fef41]\n' in p
         assert asks(b'CFW (emuMMC)') and boot.read_bytes().count(b'openpak_ksp')==1
         assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
+        # An upgrade from 23.5.0 must drop the old cloud request and preserve user settings.
+        assert api.openpak_system_install(err,256) and asks(b'CFW (emuMMC)')
+        fw.value=b'23.6.0'
+        assert api.openpak_system_install(err,256),err.value
+        assert boot.read_bytes()==openpak and b'23.6.0' in api.openpak_ksp_note()
+        assert api.openpak_system_remove(err,256) and boot.read_bytes()==ipl and patches.read_bytes()==user
+        print('PASS: 23.6.0 clean install, 23.5.0 upgrade and rollback without a stale cloud request')
         fw.value=b'23.0.1'
         # No patches.ini: created, and deleted again by Nintendo.
         emu.value=True;patches.unlink()

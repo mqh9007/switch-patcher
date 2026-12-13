@@ -141,6 +141,7 @@ static void draw_item(int x, int y, int w, int h, bool selected,
 
 // What the online check at launch had to say ("" = it went through).
 static char net_note[128];
+static bool limited_firmware;
 // Set after enable when a KIP in /atmosphere/kips takes the place of OpenPak's Loader.
 static char loader_note[160];
 // What the Album does now, after enable; why override_config.ini was left alone, after either.
@@ -162,7 +163,9 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
     // Header
     draw_mark(margin, 48, 56);
     txt_draw(margin + 74, 50, PX_TITLE, TXT_LEFT, STRONG, "OpenPak Switch Patcher");
-    txt_draw(margin + 76, 92, PX_LABEL, TXT_LEFT, MUTED, "Network selector");
+    txt_draw(margin + 76, 92, PX_LABEL, TXT_LEFT, limited_firmware ? WARN : MUTED, "%s",
+             limited_firmware ? "23.6.0 test mode   •   Store titles and cloud saves unavailable. TLS unverified."
+                              : "Network selector");
 
     const char *pill = on ? "OPENPAK" : "NINTENDO";
     int pill_w = txt_width(PX_LABEL, "%s", pill) + 40;
@@ -256,7 +259,8 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
 }
 
 int main(void) {
-    romfsInit();          // the CA bundle we ship lives in romfs:/
+    // The Homebrew Menu build needs its embedded assets just like the HOME title.
+    bool assets_ready = R_SUCCEEDED(romfsInit());
     plInitialize(PlServiceType_User);
     openpak_report_init("sdl");
     // A display that will not start is saved and offered on the next launch.
@@ -273,6 +277,9 @@ int main(void) {
     char ip[64];
     char status[192] = "";
     bool on = openpak_enabled();
+    char firmware[64] = "";
+    bool supported = openpak_firmware_supported(firmware, sizeof(firmware));
+    limited_firmware = !strcmp(firmware, "23.6.0");
     // Online check first, so what the tool would install is openpak.org's current set.
     render(OPENPAK_SERVER, on, on ? IT_OPENPAK : IT_NINTENDO, "Checking openpak.org for network updates...", false, false);
     openpak_network_refresh(net_note, sizeof(net_note));
@@ -282,13 +289,10 @@ int main(void) {
     // A console that was on OpenPak and has since been updated to a firmware it does not know is in an
     // unsupported state: warn at launch and point at the fix (select Nintendo, which
     // removes cleanly on any firmware).
-    {
-        char fw[32] = "";
-        if (on && !openpak_firmware_supported(fw, sizeof(fw)))
-            snprintf(status, sizeof(status),
-                     "Warning: OpenPak is on but this console runs %s, not " OPENPAK_FIRMWARE
-                     ". Select Nintendo to remove.", fw);
-    }
+    if (!assets_ready)
+        snprintf(status, sizeof(status), "Cannot read app files. Reinstall the patcher. Nintendo recovery is available.");
+    else if (on && !supported)
+        snprintf(status, sizeof(status), "Unsupported firmware %s. Select Nintendo to remove OpenPak.", firmware);
     // An older OpenPak boot package: 1.11.2 cannot boot firmware 23, and one without the dns.mitm fix
     // lets firmware 23's system services reach Nintendo. Selecting OpenPak again rebuilds it.
     if (on && !status[0]) {
@@ -333,13 +337,17 @@ int main(void) {
             break;
         } else if (down & HidNpadButton_A) {
             bool want_openpak = (sel == IT_OPENPAK);
-            // OpenPak is built for one firmware; installing on another is refused before a
+            // Installing on an unsupported firmware is refused before a
             // single file is written. Removal (Nintendo) is allowed on any firmware, so a
             // console updated after installing can always clean up.
-            char fw[32] = "";
-            if (want_openpak && !openpak_firmware_supported(fw, sizeof(fw))) {
+            if (want_openpak && !assets_ready) {
+                snprintf(status, sizeof(status), "Cannot read app files. Reinstall the patcher before enabling OpenPak.");
+                render(ip, on, sel, status, confirm_reboot, asking);
+                continue;
+            }
+            if (want_openpak && !supported) {
                 snprintf(status, sizeof(status),
-                         "OpenPak requires firmware " OPENPAK_FIRMWARE " — this console runs %s", fw);
+                         "OpenPak requires firmware " OPENPAK_FIRMWARE " — this console runs %s", firmware);
                 render(ip, on, sel, status, confirm_reboot, asking);
                 continue;
             }
@@ -409,6 +417,6 @@ int main(void) {
     txt_exit();
     gfx_exit();
     plExit();
-    romfsExit();
+    if (assets_ready) romfsExit();
     return 0;
 }

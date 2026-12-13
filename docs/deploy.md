@@ -1,14 +1,37 @@
 # Deploy: switch-patcher
 
-## First install
+## Firmware 23.6.0 test build
+
+Use a backed-up test emuMMC with hekate 6.5.6 and the corrected Atmosphère 1.12.3
+build `5a18bc2f0`. Keep your working 23.5.0 setup separate. The Homebrew Menu
+build is for testing the network selector without installing a HOME title.
+
+1. After building the NRO, run `python3 tools/build-homebrew-zip.py --out homebrew.zip`.
+2. Extract the test ZIP at the SD root. It contains only the NRO in
+   `switch/OpenPak-Switch-Patcher/`. Leave the stock Atmosphère package in place.
+3. Boot the test emuMMC through your normal hekate entry and start **OpenPak Switch Patcher**
+   in the Homebrew Menu. Check for the 23.6.0 warning before selecting a network.
+4. To test activation, select **OpenPak** and reboot. Check account linking, News
+   and browser certificate handling. Record any error codes. Store titles and
+   Save Data Cloud remain unavailable on this firmware.
+5. To undo setup, return to the same NRO (hold **R** while opening Album if the
+   patcher changed the shortcut), choose **Nintendo** and reboot. Keep the test
+   emuMMC offline during rollback. Deleting the NRO alone does not undo setup.
+
+The system certificate store and both browser CA bundles match 23.5.0 byte for
+byte. The SSL and browser programs changed, so the file check alone cannot confirm
+live TLS behavior. To test store compatibility offline, add
+`--cert-store /path/to/ssl_TrustedCerts.bdf` to `tools/test-system.py`.
+
+## First install from the HOME menu on earlier supported firmware
 
 A stock Atmosphère console cannot launch the NSP yet: its program id is in OpenPak's `0x01FE…`
 store range with a self-signed ACID and NCA header, which only OpenPak's boot package accepts
 ([docs/install-trust.md](install-trust.md)). The app is what normally installs that
 package, so a first install starts from the boot zip on the same release:
 
-1. Needs hekate (v6.5.5 for 23.5.0, v6.5.6 for 23.6.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
-   22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
+1. Needs hekate (v6.5.5 for 23.5.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
+   22.5.0, 23.0.0, 23.0.1 or 23.5.0.
 2. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It adds
    `/atmosphere/package3-openpak` (byte for byte what the app's OpenPak selection builds from
    that official package), `/bootloader/ini/openpak.ini` (hekate entries **OpenPak (emuMMC)**
@@ -45,7 +68,7 @@ console actually runs. Selecting **Nintendo** removes cleanly on *any* firmware,
 so a console updated after installing can always clean up; a console left on
 OpenPak after an update is warned at launch and pointed at that fix.
 
-On 23.6.0 the corrected Atmosphère build supports booting, but the OpenPak FS patch and Save Data Cloud remain unavailable. This can prevent the patcher itself from launching.
+On 23.6.0 the corrected Atmosphère build supports booting, but the OpenPak FS patch and Save Data Cloud remain unavailable. Use the Homebrew Menu test build instead of the HOME title.
 
 On earlier supported versions, selecting OpenPak also makes OpenPak eShop titles launch. The store serves homebrew
 as self-built NSPs with **no rights ID** (no ticket, so ES is not involved) and

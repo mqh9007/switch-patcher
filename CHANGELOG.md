@@ -5,6 +5,8 @@ of truth; this file is the readable summary.
 
 ## Unreleased
 
+- Add a Homebrew Menu test ZIP for 23.6.0, a persistent compatibility warning and checks for missing app assets. Test cloud setup rollback across firmware upgrades and optionally check a local certificate store.
+
 - Target the corrected Atmosphère 1.12.3 release (`5a18bc2f0`) for 22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0. Upgrade hekate to 6.5.6 for 23.6.0. Both 1.12.2 boot package variants are recognised for replacement.
 - On 23.6.0, the OpenPak HOME title and Save Data Cloud still need firmware-specific filesystem support.
 

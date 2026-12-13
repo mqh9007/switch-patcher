@@ -5,7 +5,7 @@ name: release
 # NSP needs the console keys, which never come near CI. So this workflow:
 #   - builds the program (with the registry-verified bundle) and keeps it as the run artifact
 #     `switch-patcher-nro`, which hbstore-tools' `openpak-nsp` / `openpak-update` package on the
-#     workstation. No .nro is ever a release asset: the app does not run from hbmenu any more.
+#     workstation. The hbmenu test ZIP is a workflow artifact only.
 #   - builds the boot package SD zip (step 1 of a first install, no keys needed) and attaches it.
 # Artifact storage is free for a public repository; the artifact lives 90 days, and rerunning the
 # workflow on the tag rebuilds it.
@@ -131,6 +131,14 @@ jobs:
           case "$GITHUB_REF" in refs/tags/v*) VER="${GITHUB_REF#refs/tags/v}";; *) VER="dev-${GITHUB_SHA::7}";; esac
           podman run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
             docker.io/devkitpro/devkita64:latest make APP_VERSION="$VER"
+      - name: Package Homebrew Menu test build
+        run: python3 tools/build-homebrew-zip.py --out homebrew.zip
+      - name: Keep the Homebrew Menu test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: switch-patcher-homebrew
+          path: homebrew.zip
+          if-no-files-found: error
       - name: Keep the program for NSP packaging
         uses: actions/upload-artifact@v4
         with:
