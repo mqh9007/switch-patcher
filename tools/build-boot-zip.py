@@ -11,11 +11,11 @@ ahead of the app, plus a hekate entry to boot it:
   switch/openpak/boot-package/         SOURCE.txt and Atmosphère's licence
 
 The package is built by source/system.c's own builder (openpak_package_build) from the official
-Atmosphère 1.12.2 package3, whose SHA-256 that builder pins, so the app later recognises the file
+Atmosphère 1.12.3 package3, whose SHA-256 that builder pins, so the app later recognises the file
 as its own and hekate_ipl.ini is never touched here.
 
 usage: build-boot-zip.py --out <zip> [--package3 <official package3>]
-Without --package3 the official Atmosphère 1.12.2 release zip is downloaded (gh, or HTTPS).
+Without --package3 the official Atmosphère 1.12.3 release zip is downloaded over HTTPS.
 """
 import argparse
 import ctypes as c
@@ -28,8 +28,8 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ATMOSPHERE_ZIP = ("https://github.com/Atmosphere-NX/Atmosphere/releases/download/1.12.2/"
-                  "atmosphere-1.12.2-master-4e3f37038+hbl-2.4.5+hbmenu-3.6.1.zip")
+ATMOSPHERE_ZIP = ("https://github.com/Atmosphere-NX/Atmosphere/releases/download/1.12.3/"
+                  "atmosphere-1.12.3-master-5a18bc2f0+hbl-2.4.5+hbmenu-3.6.1.zip")
 # hekate reads every bootloader/ini/*.ini as extra boot entries. No emuMMC choice is made for
 # the user: one entry per system, the way hekate's own examples are written.
 HEKATE_INI = """\
@@ -62,12 +62,12 @@ def build_package(official):
         api.openpak_package_build.restype = c.c_bool
         api.openpak_package_build.argtypes = [c.c_void_p, c.c_size_t] * 4
         system = REPO / "romfs/system"
-        kip = (system / "ams_mitm-1.12.2.kip").read_bytes()
-        loader = (system / "loader-1.12.2.kip").read_bytes()
-        fusee = (system / "fusee-1.12.2.bin").read_bytes()
+        kip = (system / "ams_mitm-1.12.3.kip").read_bytes()
+        loader = (system / "loader-1.12.3.kip").read_bytes()
+        fusee = (system / "fusee-1.12.3.bin").read_bytes()
         buf = c.create_string_buffer(official, len(official))
         if not api.openpak_package_build(buf, len(official), kip, len(kip), loader, len(loader), fusee, len(fusee)):
-            raise SystemExit("not the official Atmosphère 1.12.2 package3 (or the bundled modules do not fit it)")
+            raise SystemExit("not the official Atmosphère 1.12.3 package3 (or the bundled modules do not fit it)")
         return buf.raw[:len(official)]
 
 
@@ -75,9 +75,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--package3", type=Path)
+    ap.add_argument("--verify", action="store_true", help="run installer regression tests with the same official image")
     a = ap.parse_args()
     official = a.package3.read_bytes() if a.package3 else official_package3()
     package = build_package(official)
+    if a.verify:
+        with tempfile.TemporaryDirectory(prefix="openpak-verify-") as directory:
+            base = Path(directory) / "package3"
+            base.write_bytes(official)
+            subprocess.run(["python3", str(REPO / "tools/test-system.py"), "--package3", str(base)], check=True)
     files = [("atmosphere/package3-openpak", package),
              ("bootloader/ini/openpak.ini", HEKATE_INI.encode()),
              ("switch/openpak/boot-package/SOURCE.txt", (REPO / "romfs/system/SOURCE.txt").read_bytes()),

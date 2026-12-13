@@ -87,7 +87,7 @@ static bool package_build(uint8_t *p, size_t size, const uint8_t *kip, size_t n,
                           const uint8_t *loader, size_t ln, const uint8_t *fusee, size_t fn, bool stock) {
     // Exact release match prevents altering an unsupported or independently modified boot image.
     if (size!=PACKAGE_SIZE || (stock && !fingerprint(p,size,
-        "946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9"))) return false;
+        "a5b37d0a0d9f7be9dd116fb353d774ed96eccff8a6bc72d65ca3d9c9e970b1f8"))) return false;
     if (n<0x100 || n>0x100000 || memcmp(kip,"KIP1ams.mitm",12)) return false;
     if (!loader!=!fusee) return false;
     if (loader && (ln<0x100 || memcmp(loader,"KIP1Loader\0\0\0\0\0\0",16) || memcmp(loader+0x10,LOADER_ID,8))) return false;
@@ -621,13 +621,11 @@ static bool package_is_ours(const char *file,const uint8_t *kip,size_t kn,const 
 //    94c2e6f7e438571c51964b2d730c6cc7ab5557e19b2fd0315878c004dd8d56a6): store trust
 //    (e008784e...) and ams_mitm-only (f958555e...).
 //
-// Currently active Atmosphere 1.12.2 (fusee at 3e8915011e), built from official 1.12.2 package3
-// 946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9:
-//   store trust:   be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de
-//   ams_mitm-only: 600419f1eb8dbe585a585fa7e659cf6f79dcd9907c7475f5269f9993155bd12e
-// Move these two hashes into the table below at the next Atmosphere base bump.
+// 1.12.2 shipped with both 32 and 120 redirect rules. Keep both variants for upgrades.
 int openpak_package_outdated(void) {
     static const struct { const char *sha256; int age; } known[] = {
+        {"be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de", 1}, // 1.12.2 store, 120 redirects
+        {"600419f1eb8dbe585a585fa7e659cf6f79dcd9907c7475f5269f9993155bd12e", 1}, // 1.12.2 ams_mitm only, 120 redirects
         {"206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e", 1}, // 1.12.2 store, 32 redirects
         {"0bb6cd3c227d954943175fc3c00187a1adb3bdda284941d6ef395a3409b27050", 1}, // 1.12.2 ams_mitm only, 32 redirects
         {"5567550fc47a48547f169615fbebc9a6cb702af45bab549b31e1bf678447c467", 2}, // 1.11.2 ams_mitm (v0.3.1-v0.3.14)
@@ -657,14 +655,14 @@ bool openpak_system_install(char *err,int errlen) {
     size_t n=0,kn=0,ln=0,fn=0,sn=0,cn=0,outn=0,bn=0,new_bn=0;
     const char *failure="Could not prepare system support";
     base=read_file(PACKAGE,&n,false);
-    kip=read_file(ASSET "system/ams_mitm-1.12.2.kip",&kn,true);
-    loader=read_file(ASSET "system/loader-1.12.2.kip",&ln,true);
-    fusee=read_file(ASSET "system/fusee-1.12.2.bin",&fn,true);
+    kip=read_file(ASSET "system/ams_mitm-1.12.3.kip",&kn,true);
+    loader=read_file(ASSET "system/loader-1.12.3.kip",&ln,true);
+    fusee=read_file(ASSET "system/fusee-1.12.3.bin",&fn,true);
     if(!base||!kip||!loader||!fusee||!(previous=malloc(n?n:1)))goto done;
     memcpy(previous,base,n);
     // The package this one replaces: ams_mitm alone, what every build before store trust wrote
     // to /atmosphere/package3-openpak. Built from the same official package to recognise it.
-    failure="System support requires unmodified Atmosphere 1.12.2";
+    failure="Use official Atmosphere 1.12.3 (5a18bc2f0)";
     if(!openpak_package_build(base,n,kip,kn,loader,ln,fusee,fn) ||
        !openpak_package_build(previous,n,kip,kn,NULL,0,NULL,0))goto done;
     failure="Boot configuration changed; existing file preserved";

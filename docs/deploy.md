@@ -7,7 +7,7 @@ store range with a self-signed ACID and NCA header, which only OpenPak's boot pa
 ([docs/install-trust.md](install-trust.md)). The app is what normally installs that
 package, so a first install starts from the boot zip on the same release:
 
-1. Needs hekate (v6.5.5 for 23.5.0+), the official **Atmosphère 1.12.2** in `/atmosphere/package3` and firmware
+1. Needs hekate (v6.5.5 for 23.5.0, v6.5.6 for 23.6.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
    22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It adds
    `/atmosphere/package3-openpak` (byte for byte what the app's OpenPak selection builds from
@@ -39,22 +39,22 @@ files at boot.
 
 ## Store installs and the firmware gate (0.3.15, 23.x in 0.3.18)
 
-OpenPak targets system firmware **22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0**. Everything it installs —
-host rules, the browser/system CA, the News patches and the boot package —
-is derived from those firmwares, so selecting OpenPak on any other version is
+OpenPak targets system firmware **22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0**. Selecting OpenPak on any other version is
 refused before a single file is written, with a message naming the version the
 console actually runs. Selecting **Nintendo** removes cleanly on *any* firmware,
 so a console updated after installing can always clean up; a console left on
 OpenPak after an update is warned at launch and pointed at that fix.
 
-Selecting OpenPak also makes OpenPak eShop titles launch. The store serves homebrew
+On 23.6.0 the corrected Atmosphère build supports booting, but the OpenPak FS patch and Save Data Cloud remain unavailable. This can prevent the patcher itself from launching.
+
+On earlier supported versions, selecting OpenPak also makes OpenPak eShop titles launch. The store serves homebrew
 as self-built NSPs with **no rights ID** (no ticket, so ES is not involved) and
 program ids `0x01FE…`. Two console checks stop those, and OpenPak's boot package
 `/atmosphere/package3-openpak` changes both:
 
-- **Loader**: an Atmosphère 1.12.2 Loader that accepts an invalid NPDM ACID
+- **Loader**: an Atmosphère 1.12.3 Loader that accepts an invalid NPDM ACID
   signature for program ids `0x01FE000000000000`–`0x01FEFFFFFFFFFFFF` only.
-- **FS**: an Atmosphère 1.12.2 fusee with one compiled-in `nop` over the branch that
+- **FS**: an Atmosphère 1.12.3 fusee with one compiled-in `nop` over the branch that
   acts on the NCA header-signature verdict, in the stock FS KIPs fusee identifies by
   hash as 22.5.0 (`0x26938`, FAT32 and exFAT), 23.0.0 (`0x279A8`, exFAT `0x279B8`)
   and 23.5.0 (same two offsets, verified against the decrypted KIP).
@@ -204,14 +204,14 @@ Select **OpenPak**, accept the reboot, and launch the game normally. Selecting
 Stardew's executable is unchanged. Native Stardew online was confirmed working
 with this system change; the revised installer needs a hardware round-trip.
 
-This build supports the official **Atmosphere 1.12.2** package at
+This build supports the official **Atmosphere 1.12.3** package at
 `/atmosphere/package3` with standard `pkg3` or `fss0` entries in
 `/bootloader/hekate_ipl.ini`. Enable verifies the original package's complete
 SHA-256, builds `/atmosphere/package3-openpak` with the replacement `ams_mitm`
 (and, since 0.3.15, the store-trust Loader and fusee above), and updates those
 entries automatically. A `package3-openpak` an earlier build wrote (including the
 1.11.2 ones from 0.3.1–0.3.17) is replaced; any other file there stops setup. Update the SD
-card to Atmosphère 1.12.2 first, then select OpenPak again, then update the firmware. The original package and autoboot
+card to Atmosphère 1.12.3 first, then select OpenPak again, then update the firmware. The original package and autoboot
 selection remain untouched. No extra installation or manual boot selection is
 required. The active package can remain open while the app changes the boot
 configuration. Unknown configurations produce a setup error.

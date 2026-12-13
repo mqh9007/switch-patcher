@@ -161,8 +161,8 @@ if os.path.exists(among_ips):
         target = bl_off + imm * 4
         check(target == cave[0][0], "among_us_dtls BL must target the code-cave routine")
 
-# 3. The store-trust FS change is compiled into OpenPak's fusee (romfs/system/fusee-1.12.2.bin,
-#    docs/install-trust.md). Atmosphere's fusee (1.11.2 through 1.12.2) reads no /atmosphere/kip_patches, so no
+# 3. The store-trust FS change is compiled into OpenPak's fusee (romfs/system/fusee-1.12.3.bin,
+#    docs/install-trust.md). Atmosphere's fusee (1.11.2 through 1.12.3) reads no /atmosphere/kip_patches, so no
 #    kip_patches payload may ship: it would look installed and do nothing.
 check(not os.path.exists(os.path.join(ROOT, "romfs/patches/kip_patches")),
       "romfs/patches/kip_patches must not ship (fusee never reads it)")

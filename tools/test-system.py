@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test system setup.
 
---package3 <official Atmosphere 1.12.2 package3> enables the real-package build, install, upgrade
+--package3 <official Atmosphere 1.12.3 package3> enables the real-package build, install, upgrade
 and rollback tests; --store-package3 <package3-openpak-store> also compares the build byte for
 byte with the package that booted on hardware. Neither ships in this repository: when they are not
 given, the copies in the OpenPak workspace's scratch folder are used if present, else those tests
@@ -21,7 +21,7 @@ def local(p):
     return p if p.is_file() else None
 parser=argparse.ArgumentParser()
 parser.add_argument('--package3',type=Path,
-                    default=local(scratch/'ams-1.12.2/sd/atmosphere/package3'))
+                    default=local(scratch/'ams-1.12.3/atmosphere/package3'))
 # No default: the package that booted (package3-openpak-store-dnsfix) predates the bsd_mitm ip-redirect KIP; pass --store-package3 once a build with it has booted.
 parser.add_argument('--store-package3',type=Path,default=None)
 # Store packages earlier releases wrote: 0.3.15-0.3.17 (1.11.2, age 2), 0.3.18-0.3.19 (1.12.0,
@@ -34,13 +34,18 @@ OLD_STORE={'4e2ac49bb8547c8d17af1ebcc092d60a3c4932a7c31ee2e2bd06113e619530e2':(2
            'e008784e6960390fdee3ad27e34cc1ce91305fa161c0bf3cce5250f3d9673ae8':(1,scratch/'hbstore/pkg3/package3-openpak-1.12.1')}
 parser.add_argument('--old-store-package3',type=Path,
                     help='verify upgrade from the 32-rule 1.12.2 store package')
+parser.add_argument('--previous-store-package3',type=Path,
+                    default=local(scratch/'ams-1.12.3/old-package3-openpak'),
+                    help='verify upgrade from the 120-rule 1.12.2 store package')
 a=parser.parse_args()
+if a.previous_store_package3:
+    OLD_STORE['be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de']=(1,a.previous_store_package3)
 if a.old_store_package3:
     OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
-# What the builder makes from the official 1.12.2 package (sha 946bb5a8…): ams_mitm alone, and
+# What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='600419f1eb8dbe585a585fa7e659cf6f79dcd9907c7475f5269f9993155bd12e'
-STORE_SHA='be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de'
+PREVIOUS_SHA='e92fe760db5a1e4e8cf35768267f6617501fc924276a09a3a6859046bb0011c7'
+STORE_SHA='b16460d8426a724f3b5e7c9e7fd3f536a397ba6f0ff72cd9bade39d5800bb3c0'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
@@ -82,9 +87,9 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert transform(invalid) is None
     dup=bytearray(source);struct.pack_into('<I',dup,24,1);assert transform(bytes(dup)) is None
     bad=c.create_string_buffer(b'x'*0x800000)
-    kip=(repo/'romfs/system/ams_mitm-1.12.2.kip').read_bytes()
-    loader=(repo/'romfs/system/loader-1.12.2.kip').read_bytes()
-    fusee=(repo/'romfs/system/fusee-1.12.2.bin').read_bytes()
+    kip=(repo/'romfs/system/ams_mitm-1.12.3.kip').read_bytes()
+    loader=(repo/'romfs/system/loader-1.12.3.kip').read_bytes()
+    fusee=(repo/'romfs/system/fusee-1.12.3.bin').read_bytes()
     assert not api.openpak_package_build(bad,0x800000,kip,len(kip),None,0,None,0)
     assert not api.openpak_package_build(bad,0x800000,kip,len(kip),loader,len(loader),fusee,len(fusee))
     api.openpak_store_is_ours.restype=c.c_bool;api.openpak_store_is_ours.argtypes=[c.c_void_p,c.c_size_t,c.c_void_p,c.c_size_t]
@@ -335,7 +340,14 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             ok=api.openpak_package_build(b,len(original),kip,len(kip),l if with_store else None,len(l) if with_store else 0,
                                          f if with_store else None,len(f) if with_store else 0)
             return b.raw[:len(original)] if ok else None
+        # A near-identical build must fail before any bytes are rewritten.
+        changed=c.create_string_buffer(original,len(original))
+        changed[-1]=bytes([original[-1]^1])
+        before=changed.raw
+        assert not api.openpak_package_build(changed,len(original),kip,len(kip),loader,len(loader),fusee,len(fusee))
+        assert changed.raw==before
         previous,store=build(False),build(True)
+        assert previous and store, 'expected official Atmosphere 1.12.3 build 5a18bc2f0'
         assert hashlib.sha256(previous).hexdigest()==PREVIOUS_SHA, hashlib.sha256(previous).hexdigest()
         assert hashlib.sha256(store).hexdigest()==STORE_SHA, hashlib.sha256(store).hexdigest()
         if a.store_package3:
@@ -454,9 +466,9 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             assert api.openpak_system_install(err,256),err.value
             assert alternate.read_bytes()==store
             assert api.openpak_package_outdated()==0
-        # Structural recognition (package_is_ours) for an unlisted 1.12.2 rebuild: flip a byte in
+        # Structural recognition (package_is_ours) for an unlisted 1.12.3 rebuild: flip a byte in
         # ams_mitm's segment body so its hash is unknown to openpak_package_outdated(), yet
-        # rebuilding it with the current 1.12.2 modules yields today's package byte for byte.
+        # rebuilding it with the current 1.12.3 modules yields today's package byte for byte.
         alt_kip=bytearray(kip);alt_kip[0x100]^=1
         alt_buf=c.create_string_buffer(original,len(original))
         assert api.openpak_package_build(alt_buf,len(original),bytes(alt_kip),len(alt_kip),loader,len(loader),fusee,len(fusee))

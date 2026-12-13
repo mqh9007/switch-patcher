@@ -164,6 +164,7 @@ int main(void) {
     assert(openpak_ksp_openpak[0] & 0x80 && openpak_ksp_openpak[255] & 1);
 
     assert(openpak_ksp_firmware("23.0.0") && openpak_ksp_firmware("23.0.1") && openpak_ksp_firmware("23.5.0"));
+    assert(!openpak_ksp_firmware("23.6.0"));
     assert(!openpak_ksp_firmware("22.5.0") && !openpak_ksp_firmware("23.0.2") && !openpak_ksp_firmware("23.5.1"));
     assert(!openpak_ksp_firmware("") && !openpak_ksp_firmware(NULL));
 
@@ -285,8 +286,8 @@ int main(void) {
         assert(openpak_ksp_extract_modulus_for(pkg, 0x100, (const uint8_t *)good_keys, strlen(good_keys), &syn_tgt, 1, got) == -3);
         free(pkg); free(sec0); free(ini); free(fk); free(dk);
 
-        // 5. Real-world BLZ decompression using romfs/system/loader-1.12.2.kip compressed .rodata.
-        FILE *lf = fopen("romfs/system/loader-1.12.2.kip", "rb");
+        // 5. Real-world BLZ decompression using romfs/system/loader-1.12.3.kip compressed .rodata.
+        FILE *lf = fopen("romfs/system/loader-1.12.3.kip", "rb");
         assert(lf);
         fseek(lf, 0, SEEK_END); long lsz = ftell(lf); fseek(lf, 0, SEEK_SET);
         uint8_t *lkip = malloc((size_t)lsz);
@@ -304,7 +305,7 @@ int main(void) {
         uint8_t *bpkg = make_pkg2(pk_key, bini, bini_n, NULL, 0, 0, &bpkg_n);
         assert(openpak_ksp_extract_modulus_for(bpkg, bpkg_n, (const uint8_t *)good_keys, strlen(good_keys), &blz_tgt, 1, got) == 0);
         sha_hex(got, 256, hexd);
-        assert(!strcmp(hexd, "35d6c457c78d6aa9ecf273a672322b291019b4511311128e7f652b824e94fbb1"));
+        assert(!strcmp(hexd, "dd5cb3039be4ad0728ebb15f458199874ebf370a98f291b3fe40071af0807362"));
         free(bpkg); free(bini); free(bfk); free(lkip);
     }
 

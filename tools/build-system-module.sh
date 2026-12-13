@@ -10,14 +10,13 @@ set -euo pipefail
 # not the shared /tmp, and run this under `flock /tmp/openpak-build.lock`.
 repo_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
 build_dir=$(mktemp -d -t openpak-atmosphere-XXXXXX)
-ams=1.12.2   # the Atmosphere release these are built from; system.c pins its package3
+ams=1.12.3   # the Atmosphere release these are built from; system.c pins its package3
 trap 'rm -rf -- "$build_dir"' EXIT
-git clone --depth 1 --branch "$ams" https://github.com/Atmosphere-NX/Atmosphere.git "$build_dir/source"
-# 1.12.2 needs post-tag fusee commit 3e8915011e (fixes the FAT32 FsVersion_23_5_0 nogc offset
-# typo). It is the direct child of the 1.12.2 tag and touches only fusee_stratosphere.cpp, so take
-# that file as-is (a shallow cherry-pick trips over the history boundary instead).
-git -C "$build_dir/source" fetch --depth 1 origin 3e8915011e1de89f595462d929c1cc3294470896
-git -C "$build_dir/source" checkout 3e8915011e1de89f595462d929c1cc3294470896 -- fusee/program/source/fusee_stratosphere.cpp
+# The corrected 1.12.3 release zip includes the post-tag non-exFAT emuMMC fix.
+revision=5a18bc2f00f87a53d229c65d8060e29eeff40b17
+git init -q "$build_dir/source"
+git -C "$build_dir/source" fetch --depth 1 https://github.com/Atmosphere-NX/Atmosphere.git "$revision"
+git -C "$build_dir/source" checkout -b release "$revision"
 # Firmware 23's dns.mitm (new c-ares resolver) is upstream since 1.12.1; 1.12.0 needed tools/atmosphere-dns-*.patch.
 git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-ssl.patch" "$repo_dir/tools/atmosphere-store-trust.patch" \
     "$repo_dir/tools/atmosphere-ip-redirect.patch"
@@ -27,7 +26,7 @@ git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-ssl.patch" "$repo_d
 # The git stamp is pinned to the release commit so two builds of these sources match: fusee byte
 # for byte; Loader only differs in its 20-byte GNU build ID, which hashes the absolute build path
 # held in the debug info.
-pin=(ATMOSPHERE_GIT_BRANCH= ATMOSPHERE_GIT_REVISION=-4e3f370-dirty ATMOSPHERE_GIT_HASH=4e3f37038d9e82dde)
+pin=(ATMOSPHERE_GIT_BRANCH= ATMOSPHERE_GIT_REVISION=-${revision:0:7}-dirty ATMOSPHERE_GIT_HASH=${revision:0:17})
 export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
 export DEVKITARM=$DEVKITPRO/devkitARM PATH=$DEVKITPRO/tools/bin:$PATH
 for tool in devkitARM/bin/arm-none-eabi-gcc:16.1 devkitA64/bin/aarch64-none-elf-gcc:16.1; do
@@ -36,9 +35,9 @@ done
 python3 -c 'import lz4.block'
 grep -q pglEventObserverGetShellEvent "$DEVKITPRO/libnx/include/switch/services/pgl.h" ||
     { echo "need libnx with pglEventObserverGetShellEvent in $DEVKITPRO/libnx (see above)" >&2; exit 1; }
-make -C "$build_dir/source/stratosphere/ams_mitm" -j4 "${pin[@]}"
-make -C "$build_dir/source/stratosphere/loader" -j4 "${pin[@]}"
-make -C "$build_dir/source/fusee" -j4 "${pin[@]}"
+make -C "$build_dir/source/stratosphere/ams_mitm" -j"${JOBS:-4}" "${pin[@]}"
+make -C "$build_dir/source/stratosphere/loader" -j"${JOBS:-4}" "${pin[@]}"
+make -C "$build_dir/source/fusee" -j"${JOBS:-4}" "${pin[@]}"
 # package3 keeps fusee's two MTC overlays outside fusee.bin. They must still be the official ones,
 # or a fusee built from these sources would run against tables it was not built with.
 python3 - "$build_dir/source/fusee/program/out/nintendo_nx_arm_armv4t/release/program.bin" <<'EOF'

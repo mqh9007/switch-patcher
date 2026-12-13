@@ -3,6 +3,11 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## Unreleased
+
+- Target the corrected Atmosphère 1.12.3 release (`5a18bc2f0`) for 22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0. Upgrade hekate to 6.5.6 for 23.6.0. Both 1.12.2 boot package variants are recognised for replacement.
+- On 23.6.0, the OpenPak HOME title and Save Data Cloud still need firmware-specific filesystem support.
+
 ## v0.3.39 — 2026-12-12
 
 - Firmware gate (`source/installtrust.c`, `source/installtrust.h`): allow firmware **23.6.0** alongside **22.5.0, 23.0.0, 23.0.1 and 23.5.0** (`openpak/prds#204`). Save Data Cloud KSP gate stays on the verified 23.0.0/23.0.1/23.5.0 FS KIPs until a 23.6.0 firmware dump is verified.

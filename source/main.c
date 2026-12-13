@@ -293,12 +293,9 @@ int main(void) {
     // lets firmware 23's system services reach Nintendo. Selecting OpenPak again rebuilds it.
     if (on && !status[0]) {
         int age = openpak_package_outdated();
-        if (age == 2)
-            snprintf(status, sizeof(status), "%s", "OpenPak's boot package is from Atmosphere 1.11.2: install "
-                     "Atmosphere 1.12.2 and select OpenPak again before updating the firmware.");
-        else if (age == 1)
-            snprintf(status, sizeof(status), "%s", "OpenPak's boot package is out of date: select OpenPak again "
-                     "and restart.");
+        if (age)
+            snprintf(status, sizeof(status), "%s", "Boot package out of date. Install Atmosphere 1.12.3 "
+                     "(5a18bc2f0), select OpenPak again and restart before updating firmware.");
     }
     // Reports saved by an earlier run (a crash, a failed setup) are offered now.
     bool asking = openpak_report_offer(status, sizeof(status), "OpenPak saved a problem report last time.");
