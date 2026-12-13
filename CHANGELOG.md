@@ -3,7 +3,7 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
-## Unreleased
+## v0.3.40 — 2026-12-13 (firmware 23.6.0 / Atmosphère 1.12.3)
 
 - Complete firmware **23.6.0** support on Atmosphère **1.12.3** (`5a18bc2f0`), retaining full compatibility with **22.5.0, 23.0.0, 23.0.1 and 23.5.0** (upgrade hekate to 6.5.6 for 23.6.0; both 1.12.2 boot package variants are recognised for replacement):
   - Store-trust boot package (`fusee-1.12.3.bin` via `tools/atmosphere-store-trust.patch`): added `FsVersion_23_6_0` (`0x279A8`) and `FsVersion_23_6_0_Exfat` (`0x279B8`), verified against both decrypted 23.6.0 FS KIPs (`f4800749fa5f1188` FAT, `18a5c20aca04ad0c` exFAT).
