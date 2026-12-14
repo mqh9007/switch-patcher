@@ -38,6 +38,7 @@ parser.add_argument('--old-store-package3',type=Path,
 parser.add_argument('--previous-store-package3',type=Path,
                     default=local(scratch/'ams-1.12.3/old-package3-openpak'),
                     help='verify upgrade from the 120-rule 1.12.2 store package')
+parser.add_argument('--hoc-loader', type=Path, help='exercise a combined external Loader and its removal')
 a=parser.parse_args()
 if a.previous_store_package3:
     OLD_STORE['be2e9e11cf0ef736e5acbf9e09bf60997421710dceff085022d9968d2a2f42de']=(1,a.previous_store_package3)
@@ -170,6 +171,15 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     (kips/'hoc.txt').write_bytes(loader);(kips/'other.kip').write_bytes(kip)   # wrong name; not a Loader
     (kips/'short.kip1').write_bytes(loader[:-1])                                # fusee rejects the size
     assert not api.openpak_loader_override(name,64)
+    if a.hoc_loader:
+        external = kips/'hoc.kip'
+        candidate = a.hoc_loader.read_bytes()
+        external.write_bytes(candidate)
+        assert api.openpak_loader_override(name,64) and name.value == b'hoc.kip'
+        assert external.read_bytes() == candidate
+        external.unlink()
+        assert not api.openpak_loader_override(name,64)
+        print('PASS: experimental HOC override detected, preserved and removable')
     (kips/'hoc.kip').write_bytes(loader)
     assert api.openpak_loader_override(name,64) and name.value==b'hoc.kip'
     assert (kips/'hoc.kip').read_bytes()==loader

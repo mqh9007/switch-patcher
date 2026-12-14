@@ -18,6 +18,12 @@ OpenPak's Switch Patcher.
 - Installs the OpenPak CA into the console's certificate store and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 
+## Horizon-OC
+
+The standard Horizon-OC Loader overrides the Loader needed by OpenPak eShop titles.
+An [experimental combined Loader](docs/horizon-oc.md) is available as a separate
+source build for console testing. It is excluded from normal installs and updates.
+
 ## Network Diagnostics
 
 Press **X** on the network list with OpenPak active. Compare the installed hosts files
