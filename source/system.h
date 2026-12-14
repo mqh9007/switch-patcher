@@ -51,3 +51,12 @@ bool openpak_hoc_active(void);
 bool openpak_hoc_accepted(void);
 bool openpak_hoc_begin(bool enable, char *err, int len);
 bool openpak_hoc_finish(bool success, char *err, int len);
+
+typedef struct {
+    const char *path, *build;
+    uint8_t digest[32];
+    unsigned timing, voltage, uv, other;
+    bool valid;
+} HocPreview;
+bool openpak_hoc_preview(HocPreview *preview);
+bool openpak_hoc_begin_import(bool enable, const HocPreview *preview, char *err, int len);

@@ -40,6 +40,39 @@ If it reports a conflict, back up changed files and move them outside the boot
 paths before retrying. Do not overwrite the originals. To restore your previous
 tools, first leave HOC mode, power off and restore your own backups separately.
 
+## Tuning import
+
+**Tuning import is experimental in the 0.3.44 release candidate.** Version
+0.3.43 keeps clock profiles and parks the old Loader, but starts with the
+bundled tuning. If your old Loader prevents boot, keep the working SD intact.
+On a spare emuMMC card, place a copy at `/switch/openpak/hoc-import.kip`
+outside the boot paths. Start with standard OpenPak on official Atmosphère
+1.12.3 and confirm it boots before trying HOC.
+
+When enabling HOC, the candidate checks the offline copy first, then
+`/atmosphere/kips/hoc.kip`, then the parked `hoc.kip.original`. If HOC is
+already active, switch to standard OpenPak and reboot first. Review the
+source and the counts of settings that differ from the bundled defaults.
+Press **Y** to import, **X** to use bundled settings or **B** to cancel.
+
+Supported sources include the original Horizon-OC 2.5.0, 2.5.1, 2.6.0-rel,
+2.6.1 and 2.6.2 release binaries with changes confined to the supported
+RAM timings, latencies, voltages, CPU/GPU undervolts, clocks and modes.
+Custom builds, edits to SoC voltage tables or fine-tuning fields, and values
+outside the import limits can prevent import. The patcher keeps the original
+file. A successful preview cannot predict boot or stability on your hardware.
+
+The OpenPak 2.6.1.3 combined Loader is also recognized. Only little-endian
+CUST words 3 through 105 transfer, including 27 Erista and 24 Mariko GPU
+voltage entries. All other bytes come from the pinned bundled Loader. The
+import journal adds a SHA-256 digest of the result to the original one-byte
+file mask. Both installed copies must match that digest and the bundled
+immutable bytes. Disable imported tuning before downgrading the patcher.
+
+To exercise upstream fixtures, set `HOC_RELEASE_DIR` to a directory containing
+the five unpacked release Loaders named by tag (for example `2.6.0-rel.kip`)
+and run `make test` with the official package3 available.
+
 If the console fails to boot, power off and use a PC to back up the card. Move
 the managed clock module and flag, both Loader copies and any other conflicting
 clock modules off the card. The private wildcard can stay empty. Boot the

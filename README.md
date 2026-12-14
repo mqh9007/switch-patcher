@@ -25,6 +25,8 @@ HOC mode installs the bundled combined Loader and sys-clk-hoc 2.6.1.3. No separa
 download is needed. Press **Y** to accept the first-use warning or **B** to cancel.
 Selecting either other mode removes the managed HOC files and keeps profiles.
 
+See [experimental HOC tuning import](docs/horizon-oc.md#tuning-import) for supported builds and limits.
+
 **Experimental.** Physical console testing is pending. RAM overclocking can corrupt
 storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before enabling.
 

@@ -155,6 +155,34 @@ static char ksp_note[160];
 // Why the hosts updater (openpak-fetchd) was not installed or not fully removed; "" when it went through.
 static char fetchd_note[160];
 
+static void render_hoc_preview(const HocPreview *p) {
+    gfx_begin();
+    gfx_clear(PAPER);
+    draw_mark(72, 48, 56);
+    txt_draw(146, 54, PX_TITLE, TXT_LEFT, STRONG, "Import HOC tuning?");
+    gfx_rect(72, 132, GFX_W - 144, 1, LINE);
+    txt_draw(72, 166, PX_BODY, TXT_LEFT, INK, "%s", p->path);
+    if (p->valid) {
+        txt_draw(72, 228, PX_BODY, TXT_LEFT, STRONG, "HOC %s  /  Differences from bundled settings", p->build);
+        txt_draw(72, 284, PX_BODY, TXT_LEFT, INK, "RAM timings and latencies  %u      Voltages  %u", p->timing, p->voltage);
+        txt_draw(72, 330, PX_BODY, TXT_LEFT, INK, "CPU/GPU undervolts  %u      Clocks and modes  %u", p->uv, p->other);
+        txt_draw(72, 400, PX_BODY, TXT_LEFT, INK, "Fine tuning, SoC tables and Loader code stay at bundled defaults.");
+        txt_draw(72, 454, PX_BODY, TXT_LEFT, WARN, "Old settings can prevent boot or corrupt data. Use a spare card.");
+    } else {
+        txt_draw(72, 242, PX_BODY, TXT_LEFT, WARN, "Import unavailable. No settings will transfer.");
+        txt_draw(72, 304, PX_BODY, TXT_LEFT, INK, "%s", p->build ?
+                 "Settings outside supported limits or bundled Loader unavailable." :
+                 "Unknown build, unsupported edits or unreadable file.");
+    }
+    txt_draw(72, 530, PX_BODY, TXT_LEFT, INK, "The original file and clock profiles are preserved.");
+    gfx_rect(72, 604, GFX_W - 144, 1, LINE);
+    int x = 72;
+    x += draw_hint(x, 628, "B", "Cancel");
+    x += draw_hint(x, 628, "X", "Use bundled settings");
+    if (p->valid) draw_hint(x, 628, "Y", "Import tuning");
+    gfx_end();
+}
+
 static void render_hoc_warning(void) {
     gfx_begin();
     gfx_clear(PAPER);
@@ -334,7 +362,8 @@ int main(void) {
     char status[192] = "";
     bool recovered = openpak_hoc_recover();
     hoc_active = openpak_hoc_active();
-    bool hoc_prompt = false;
+    bool hoc_prompt = false, import_prompt = false;
+    HocPreview preview = {0};
     bool on = openpak_enabled();
     char firmware[64] = "";
     bool supported = openpak_firmware_supported(firmware, sizeof(firmware));
@@ -373,7 +402,21 @@ int main(void) {
         u64 down = padGetButtonsDown(&pad);
         char err[128] = "";
 
-        bool accepted = false;
+        bool accepted = false, reviewed = false;
+        const HocPreview *import = NULL;
+        if (import_prompt) {
+            if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
+                down = 0;
+            } else if ((down & HidNpadButton_X) || (preview.valid && (down & HidNpadButton_Y))) {
+                if (!(down & HidNpadButton_X)) import = &preview;
+                reviewed = accepted = true;
+                down = HidNpadButton_A;
+            } else {
+                render_hoc_preview(&preview);
+                continue;
+            }
+            import_prompt = false;
+        }
         if (hoc_prompt) {
             if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
                 hoc_prompt = false;
@@ -479,8 +522,13 @@ int main(void) {
                 render_hoc_warning();
                 continue;
             }
+            if (sel == IT_HOC && !reviewed && openpak_hoc_preview(&preview)) {
+                import_prompt = true;
+                render_hoc_preview(&preview);
+                continue;
+            }
             bool again = sel == current_mode(on);
-            if (!openpak_hoc_begin(sel == IT_HOC, err, sizeof(err))) {
+            if (!openpak_hoc_begin_import(sel == IT_HOC, import, err, sizeof(err))) {
                 snprintf(status, sizeof(status), "Failed: %s", err);
                 render(ip, on, sel, status, false, false);
                 continue;

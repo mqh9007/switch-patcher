@@ -3,6 +3,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## Unreleased
+
+- Preview and optionally import supported hoc.kip settings from a recognized
+  release, an inactive copy or a backup. Keep the integrated Loader code and
+  verify both installed files during reapply and recovery.
+
 ## v0.3.43
 
 - Add optional OpenPak + HOC on emuMMC with bundled Loader and sys-clk-hoc,

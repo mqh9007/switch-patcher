@@ -445,9 +445,83 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         (card/'kips/other.kip').write_bytes(loader)
         assert not begin(True) and not hdir.exists()
         (card/'kips/other.kip').unlink()
+        # Use the same offline donor route a user with a non-booting KIP needs.
+        class Preview(c.Structure):
+            _fields_=[('path',c.c_char_p),('build',c.c_char_p),('digest',c.c_ubyte*32),
+                      ('timing',c.c_uint),('voltage',c.c_uint),('uv',c.c_uint),
+                      ('other',c.c_uint),('valid',c.c_bool)]
+        preview=Preview()
+        scan=api.openpak_hoc_preview
+        scan.argtypes=[c.POINTER(Preview)]
+        scan.restype=c.c_bool
+        migrate=api.openpak_hoc_begin_import
+        migrate.argtypes=[c.c_bool,c.POINTER(Preview),c.c_char_p,c.c_int]
+        migrate.restype=c.c_bool
+        def transfer():
+            herr.value=b''
+            return migrate(True,preview,herr,256)
+        assert not scan(preview)
+        bundled=(repo/'romfs/hoc/hoc.kip').read_bytes()
+        dest=bundled.index(b'CUST')
+        offline=hroot/'switch/openpak/hoc-import.kip'
+        donors=[repo/'romfs/hoc/hoc.kip']
+        if os.getenv('HOC_RELEASE_DIR'):
+            donors.extend(Path(os.environ['HOC_RELEASE_DIR'])/(v+'.kip')
+                          for v in ('2.5.0','2.5.1','2.6.0-rel','2.6.1','2.6.2'))
+        for donor in donors:
+            data=bytearray(donor.read_bytes())
+            offset=data.index(b'CUST')
+            for idx,value in ((11,3),(20,2),(4,1200000),(40,1),(54,-10),(82,720)):
+                struct.pack_into('<i',data,offset+4*idx,value)
+            offline.write_bytes(data)
+            assert scan(preview) and preview.valid and preview.timing==2 and preview.uv==2,donor
+            assert preview.voltage>=2
+            data[offset+44]=4
+            offline.write_bytes(data)
+            assert not transfer() and not hloader.exists()
+            assert scan(preview) and transfer(),herr.value
+            expected=bundled[:dest+12]+data[offset+12:offset+424]+bundled[dest+424:]
+            assert hloader.read_bytes()==hcopy.read_bytes()==expected
+            assert api.openpak_hoc_recover() and not hloader.exists()
+            assert transfer() and finish(True) and api.openpak_hoc_active()
+            assert begin(True) and finish(True) and hcopy.read_bytes()==expected
+            assert begin(False) and api.openpak_hoc_recover() and api.openpak_hoc_active()
+            marker=hdir/'active'
+            record=marker.read_bytes()
+            for pos in (0,dest+44):
+                changed=bytearray(expected)
+                changed[pos]^=1
+                hcopy.write_bytes(changed)
+                assert not api.openpak_hoc_active() and not begin(False)
+                if pos==0:
+                    marker.write_bytes(record[:1]+hashlib.sha256(changed).digest())
+                    hloader.write_bytes(changed)
+                    assert not api.openpak_hoc_active()
+                    hloader.write_bytes(expected)
+                    marker.write_bytes(record)
+                hcopy.write_bytes(expected)
+            assert begin(False) and finish(True) and offline.read_bytes()==data
+            assert profile.read_bytes()==b'profile'
+        for pos in (0,dest+4,dest+44,dest+424):
+            bad=bytearray(bundled)
+            bad[pos]^=255
+            offline.write_bytes(bad)
+            assert scan(preview) and not preview.valid and not transfer()
+        offline.unlink()
+        hloader.write_bytes(data)
+        assert scan(preview) and preview.valid and transfer() and not finish(False)
+        assert hloader.read_bytes()==data
+        assert transfer() and finish(True) and begin(False) and finish(True)
+        parked=hdir/'hoc.kip.original'
+        assert parked.read_bytes()==data and scan(preview) and preview.valid
+        assert transfer() and finish(True) and begin(False) and finish(True)
+        assert parked.read_bytes()==data
+        parked.unlink()
+        (hdir/'accepted-1').unlink()
+        print('PASS: HOC tuning import, %d builds, stale preview, validation, integrity and recovery'%len(donors))
         hloader.write_bytes(b'original KIP')
         hclock.write_bytes(b'prior clock')
-        hflag.parent.mkdir()
+        hflag.parent.mkdir(exist_ok=True)
         hflag.write_bytes(b'flag')
         old={f:f.read_bytes() for f in (hloader,hclock,hflag)}
         assert begin(False) and finish(True) and all(f.read_bytes()==v for f,v in old.items())

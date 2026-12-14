@@ -845,11 +845,13 @@ static const HocFile hoc_files[] = {
 };
 enum { HOC_COUNT = sizeof(hoc_files)/sizeof(hoc_files[0]) };
 
+#include "hoc_migration.inc"
+
 static bool hoc_matches(const HocFile *f,const char *file) {
     if(!f->sha)return same_file(file,"",0);
     size_t n=0;
     uint8_t *b=read_file(file,&n,false);
-    bool ok=b && fingerprint(b,n,f->sha);
+    bool ok=b && (f==hoc_files || f==hoc_files+1 ? hoc_loader_matches(b,n) : fingerprint(b,n,f->sha));
     free(b);
     return ok;
 }
@@ -871,7 +873,7 @@ static bool hoc_undo(void) {
     if(adding && (exists(HOC_DROP) || exists(HOC_ON)))return false;
     size_t n=0;
     uint8_t *b=read_file(journal,&n,false);
-    int prior=b && n==1 ? b[0] : -1;
+    int prior=b && (n==1 || (adding && n==33)) ? b[0] : -1;
     free(b);
     if(prior<0 || prior>=(1<<HOC_COUNT))return false;
     for(int j=0;j<HOC_COUNT;j++) {
@@ -930,8 +932,18 @@ static bool hoc_boot_clean(bool active) {
 }
 
 bool openpak_hoc_begin(bool enable,char *err,int len) {
+    return openpak_hoc_begin_import(enable,NULL,err,len);
+}
+
+bool openpak_hoc_begin_import(bool enable,const HocPreview *preview,char *err,int len) {
     if(!openpak_hoc_recover()) {
         snprintf(err,len,"HOC recovery failed. Check SD backups before rebooting.");return false;
+    }
+    uint8_t settings[HOC_BYTES],record[33]={0};
+    HocPreview current;
+    if(preview && (!enable || !preview->valid || !hoc_scan(&current,settings) || !current.valid ||
+                   strcmp(current.path,preview->path) || memcmp(current.digest,preview->digest,32))) {
+        snprintf(err,len,"HOC source changed or unsupported. Review it again.");return false;
     }
     bool active=exists(HOC_ON);
     if(!enable && !active)return true;
@@ -972,13 +984,19 @@ bool openpak_hoc_begin(bool enable,char *err,int len) {
             if(f->asset && (!data || !fingerprint(data,n,f->sha))) {
                 free(data);snprintf(err,len,"HOC assets missing or damaged. Reinstall Switch Patcher.");return false;
             }
+            if(preview && i<2) {
+                if(n!=layouts[0].size) { free(data);goto io_error; }
+                memcpy(data+layouts[0].offset+4*HOC_FIRST,settings,HOC_BYTES);
+                hash(record+1,data,n);
+            }
             bool staged=write_file(f->stage,data?data:(const uint8_t *)"",n);
             free(data);
             if(!staged)goto io_error;
             for(char *c=full+1;*c;c++)if(*c=='/') { *c=0;mkdir(full,0777);*c='/'; }
         } else if(!erase(f->stage))goto io_error;
     }
-    if(!replace_file(enable?HOC_ADD:HOC_DROP,&prior,1))goto io_error;
+    record[0]=prior;
+    if(!replace_file(enable?HOC_ADD:HOC_DROP,record,preview?sizeof(record):1))goto io_error;
     for(int i=HOC_COUNT-1;i>=0;i--) {
         const HocFile *f=&hoc_files[i];
         if((prior&(1<<i)) && !move(f->live,enable?f->original:f->stage))goto rollback;
