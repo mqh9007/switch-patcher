@@ -1122,3 +1122,70 @@ bool openpak_fetchd_remove(char *note,int len) {
     snprintf(note,len,"Could not remove all of the hosts updater; delete " FETCHD_DIR " and /atmosphere/openpak-fetchd* by hand.");
     return false;
 }
+
+#ifdef OPENPAK_INSPECTOR
+#include "inspection.h"
+SdCheck inspect_stock(void) {
+    size_t n=0;
+    uint8_t *p=read_file(PACKAGE,&n,false);
+    SdCheck c={CHECK_FIX,"Atmosphere",PACKAGE,"Missing or unreadable stock package.",
+        "Check the SD card. Restore official Atmosphere 1.12.3 (5a18bc2f0)."};
+    if(p && n!=PACKAGE_SIZE)c.detail="The file is the wrong size.";
+    else if(p && fingerprint(p,n,STOCK_SHA256)) {
+        c.level=CHECK_OK;c.detail="Verified Atmosphere 1.12.3 (5a18bc2f0).";c.advice="Leave this file in place.";
+    } else if(p && fingerprint(p,n,"946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9"))
+        c.detail="Atmosphere 1.12.2 is still on the SD card.";
+    else if(p)c.detail="The SD file does not match the supported release.";
+    free(p);return c;
+}
+
+SdCheck inspect_package(void) {
+    SdCheck c={CHECK_INFO,"OpenPak package",OPENPAK_PACKAGE,"No OpenPak boot package found.",
+        "For first setup, follow the Switch guide and use the Boot zip."};
+    if(!exists(OPENPAK_PACKAGE))return c;
+    size_t n=0;
+    uint8_t *p=read_file(OPENPAK_PACKAGE,&n,false);
+    bool current=p && fingerprint(p,n,"418fbfc44f25f36b5c6a4eef82f2125a561019c60bfd2b0df74f15672aca53b9");
+    free(p);
+    if(current) {
+        c.level=CHECK_OK;c.detail="Matches the current OpenPak boot package.";c.advice="No change needed.";
+    } else {
+        c.level=CHECK_REVIEW;
+        c.detail=openpak_package_outdated()?"An older OpenPak package is installed.":"Unknown build or unreadable package.";
+        c.advice="Back it up. Reapply OpenPak in Switch Patcher. Keep the stock file.";
+    }
+    return c;
+}
+
+SdCheck inspect_boot(void) {
+    SdCheck c={CHECK_FIX,"Hekate",BOOT,"Missing hekate_ipl.ini.",
+        "Use a standard Hekate entry with pkg3=atmosphere/package3 or fss0."};
+    if(!exists(BOOT))return c;
+    size_t n=0,outn=0;
+    uint8_t *src=boot_baseline(&n),*out=NULL;
+    if(!src) {
+        c.detail="Cannot reconcile boot entries with the saved configuration.";
+        c.advice="Back up this file. Compare /switch/openpak/system/boot.original.";
+    } else if(!openpak_boot_build(src,n,&out,&outn)) {
+        c.detail="No usable standard entry, invalid file or file over 64 KiB.";
+    } else {
+        c.level=CHECK_OK;c.detail="The patcher recognizes the saved launch configuration.";
+        c.advice="Keep your original backup. Boot only your intended emuMMC entry.";
+    }
+    free(src);free(out);return c;
+}
+
+SdCheck inspect_overlay(void) {
+    SdCheck c={CHECK_OK,"Certificates",STORE,"No conflicting certificate overlay detected.",
+        "Keep all originals in /switch/openpak/system."};
+    if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
+       && !openpak_store_file_is_ours()) {
+        c.level=CHECK_FIX;c.detail="Certificate overlay changed or unreadable.";
+        c.advice="Back it up. Undo changes with the tool that made them, then retry.";
+    } else if(exists(STORE) && !openpak_store_file_is_ours()) {
+        c.level=CHECK_REVIEW;c.detail="Another certificate overlay is present.";
+        c.advice="Verify its owner and keep a backup before switching networks.";
+    }
+    return c;
+}
+#endif

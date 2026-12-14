@@ -81,3 +81,8 @@ The HOME icon and in-app mark come from `icon.svg`. Run `tools/render-icon.sh` w
 ## Licence
 
 See [LICENSE](LICENSE).
+
+## SD card troubleshooting
+
+[OpenPak SD Inspector (Beta)](inspector/README.md) is a separate offline app for
+checking the SD card before setup or recovery. It also runs from hbmenu.
