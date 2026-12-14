@@ -38,7 +38,7 @@ jobs:
     # The toggle logic has a host-side check that needs nothing but a C compiler.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: json-c headers (the only thing make test needs that the image lacks)
         run: sudo apt-get update && sudo apt-get install -y libjson-c-dev
       - run: make test
@@ -62,7 +62,7 @@ jobs:
       OPENPAK_PLATFORM: switch
       OPENPAK_CHANNEL: stable
     steps:
-      - uses: actions/checkout@v5 # for the pinned trust root file
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 # for the pinned trust root file
       - name: Pin the fetch tool (03 BUILD-009)
         if: vars.OPENPAK_CLIENT_HASH != ''
         env:
@@ -135,13 +135,13 @@ jobs:
       - name: Package Homebrew Menu test build
         run: python3 tools/build-homebrew-zip.py --out homebrew.zip
       - name: Keep the Homebrew Menu test build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: switch-patcher-homebrew
           path: homebrew.zip
           if-no-files-found: error
       - name: Keep the program for NSP packaging
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: switch-patcher-nro
           path: |
