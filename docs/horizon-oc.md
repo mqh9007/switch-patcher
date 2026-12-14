@@ -42,14 +42,14 @@ tools, first leave HOC mode, power off and restore your own backups separately.
 
 ## Tuning import
 
-**Tuning import is experimental in the 0.3.44 release candidate.** Version
+**Tuning import is experimental in v0.3.44.** Version
 0.3.43 keeps clock profiles and parks the old Loader, but starts with the
 bundled tuning. If your old Loader prevents boot, keep the working SD intact.
 On a spare emuMMC card, place a copy at `/switch/openpak/hoc-import.kip`
 outside the boot paths. Start with standard OpenPak on official Atmosphère
 1.12.3 and confirm it boots before trying HOC.
 
-When enabling HOC, the candidate checks the offline copy first, then
+When enabling HOC, the patcher checks the offline copy first, then
 `/atmosphere/kips/hoc.kip`, then the parked `hoc.kip.original`. If HOC is
 already active, switch to standard OpenPak and reboot first. Review the
 source and the counts of settings that differ from the bundled defaults.
