@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "system.h"
+#include "boot_path.h"
 #include "hosts.h"
 #include "ksp.h"
 #include "fetchd_asset.h"
@@ -27,6 +28,7 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define PACKAGE "/atmosphere/package3"
 #define STORE "/atmosphere/contents/0100000000000800/romfs/ssl_TrustedCerts.bdf"
 #define CACHE "/atmosphere/contents/0100000000000800/romfs_metadata.bin"
+#define STOCK_SHA256 "a5b37d0a0d9f7be9dd116fb353d774ed96eccff8a6bc72d65ca3d9c9e970b1f8"
 #define PACKAGE_SIZE 0x800000
 #define BOOT "/bootloader/hekate_ipl.ini"
 #define OPENPAK_PACKAGE "/atmosphere/package3-openpak"
@@ -86,8 +88,7 @@ static bool same_kip(const uint8_t *old,const uint8_t *k,size_t n) {
 static bool package_build(uint8_t *p, size_t size, const uint8_t *kip, size_t n,
                           const uint8_t *loader, size_t ln, const uint8_t *fusee, size_t fn, bool stock) {
     // Exact release match prevents altering an unsupported or independently modified boot image.
-    if (size!=PACKAGE_SIZE || (stock && !fingerprint(p,size,
-        "a5b37d0a0d9f7be9dd116fb353d774ed96eccff8a6bc72d65ca3d9c9e970b1f8"))) return false;
+    if (size!=PACKAGE_SIZE || (stock && !fingerprint(p,size,STOCK_SHA256))) return false;
     if (n<0x100 || n>0x100000 || memcmp(kip,"KIP1ams.mitm",12)) return false;
     if (!loader!=!fusee) return false;
     if (loader && (ln<0x100 || memcmp(loader,"KIP1Loader\0\0\0\0\0\0",16) || memcmp(loader+0x10,LOADER_ID,8))) return false;
@@ -192,9 +193,8 @@ bool openpak_boot_build(const uint8_t *source, size_t size, uint8_t **out, size_
         while (value < end && (source[value] == ' ' || source[value] == '\t')) ++value;
         size_t value_end = end;
         while (value_end > value && (source[value_end-1] == ' ' || source[value_end-1] == '\t' || source[value_end-1] == '\r')) --value_end;
-        const char original[] = "atmosphere/package3";
         bool match = key_end-key == 4 && (!memcmp(source+key,"pkg3",4) || !memcmp(source+key,"fss0",4)) &&
-                     value_end-value == sizeof(original)-1 && !memcmp(source+value,original,sizeof(original)-1);
+                     boot_package_path(source+value,value_end-value,false);
         size_t prefix_end = match ? value_end : next;
         memcpy(result+used,source+begin,prefix_end-begin); used += prefix_end-begin;
         if (match) {
@@ -204,7 +204,7 @@ bool openpak_boot_build(const uint8_t *source, size_t size, uint8_t **out, size_
         }
         begin = next;
     }
-    if (!changed) { free(result); return false; }
+    if (!changed || used > 65536) { free(result); return false; }
     *out = result; *out_size = used; return true;
 }
 
@@ -645,6 +645,62 @@ int openpak_package_outdated(void) {
     free(b);return age;
 }
 
+// Hekate rewrites the leading [config] block when saving menu preferences.
+// Keep that block verbatim only when all launch entries still match a snapshot.
+static size_t menu_end(const uint8_t *s,size_t n) {
+    if(n<9 || n>65536 || memchr(s,0,n) || memcmp(s,"[config]",8))return 0;
+    size_t i=8;
+    if(s[i]=='\r')++i;
+    if(i==n || s[i++]!='\n')return 0;
+    while(i<n) {
+        if(s[i]=='[')return i;
+        size_t start=i;
+        while(i<n && s[i]!='\n')++i;
+        // Only ordinary menu settings, comments and blank lines.
+        size_t k=start;
+        while(k<i && (s[k]==' ' || s[k]=='\t'))++k;
+        if(k<i && s[k]!='#' && s[k]!=';' && s[k]!='\r') {
+            size_t key=k;
+            while(k<i && ((s[k]>='a' && s[k]<='z') || (s[k]>='0' && s[k]<='9') || s[k]=='_'))++k;
+            if(k==key || k==i || s[k]!='=')return 0;
+        }
+        if(i<n)++i;
+    }
+    return 0;
+}
+
+static bool same_entries(const uint8_t *a,size_t an,const uint8_t *b,size_t bn) {
+    size_t x=menu_end(a,an),y=menu_end(b,bn);
+    return x && y && an-x==bn-y && !memcmp(a+x,b+y,an-x);
+}
+
+// Derive the Nintendo configuration in memory. Never rewrite the first backup.
+static uint8_t *boot_baseline(size_t *size) {
+    size_t n=0,on=0,mn=0;
+    uint8_t *live=read_file(BOOT,&n,false);
+    if(!live)return NULL;
+    if(!exists(STATE "/boot.original")) {
+        if(exists(STATE "/boot.managed") || exists(STATE "/boot.absent")) { free(live);return NULL; }
+        *size=n;return live;
+    }
+    uint8_t *orig=read_file(STATE "/boot.original",&on,false);
+    if(!orig || !on || on>65536 || memchr(orig,0,on)) { free(orig);free(live);return NULL; }
+    if((n==on && !memcmp(live,orig,n)) || same_entries(live,n,orig,on)) {
+        free(orig);*size=n;return live;
+    }
+    uint8_t *managed=read_file(STATE "/boot.managed",&mn,false);
+    uint8_t *result=NULL;
+    if(managed && same_entries(live,n,managed,mn)) {
+        size_t x=menu_end(live,n),y=menu_end(orig,on);
+        if(y && x+on-y<=65536 && (result=malloc(x+on-y))) {
+            memcpy(result,live,x);memcpy(result+x,orig+y,on-y);*size=x+on-y;
+        }
+    } else if(managed && n==mn && !memcmp(live,managed,n)) {
+        result=orig;orig=NULL;*size=on;
+    }
+    free(managed);free(orig);free(live);return result;
+}
+
 bool openpak_system_install(char *err,int errlen) {
     ksp_note[0]='\0';
     if(!recover_file(BOOT) || !recover_file(STORE) || !recover_file(OPENPAK_PACKAGE)) {
@@ -658,24 +714,43 @@ bool openpak_system_install(char *err,int errlen) {
     kip=read_file(ASSET "system/ams_mitm-1.12.3.kip",&kn,true);
     loader=read_file(ASSET "system/loader-1.12.3.kip",&ln,true);
     fusee=read_file(ASSET "system/fusee-1.12.3.bin",&fn,true);
-    if(!base||!kip||!loader||!fusee||!(previous=malloc(n?n:1)))goto done;
-    memcpy(previous,base,n);
-    // The package this one replaces: ams_mitm alone, what every build before store trust wrote
-    // to /atmosphere/package3-openpak. Built from the same official package to recognise it.
-    failure="Use official Atmosphere 1.12.3 (5a18bc2f0)";
-    if(!openpak_package_build(base,n,kip,kn,loader,ln,fusee,fn) ||
-       !openpak_package_build(previous,n,kip,kn,NULL,0,NULL,0))goto done;
-    failure="Boot configuration changed; existing file preserved";
-    if(!managed_or_original(BOOT,STATE "/boot.managed",STATE "/boot.original",STATE "/boot.absent"))goto done;
-    boot=read_file(exists(STATE "/boot.original")?STATE "/boot.original":BOOT,&bn,false);
-    failure="No standard Hekate package3 entry found";
-    if(!boot || !openpak_boot_build(boot,bn,&new_boot,&new_bn))goto done;
+    failure="Cannot read /atmosphere/package3. Check the SD card and reinstall Atmosphere 1.12.3 (5a18bc2f0).";
+    if(!base)goto done;
+    failure="Wrong /atmosphere/package3 size. Restore Atmosphere 1.12.3 (5a18bc2f0).";
+    if(n!=PACKAGE_SIZE)goto done;
+    failure="Missing patcher files. Reinstall Switch Patcher.";
+    if(!kip || !loader || !fusee)goto done;
+    if(!openpak_package_build(base,n,kip,kn,loader,ln,fusee,fn)) {
+        // package_build only writes to the buffer on success.
+        if(fingerprint(base,n,"946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9"))
+            failure="Found Atmosphere 1.12.2 on SD. Update /atmosphere/package3 to 1.12.3 (5a18bc2f0).";
+        else if(fingerprint(base,n,STOCK_SHA256))
+            failure="Verified package3 but rebuild failed. Restart in full memory mode or reinstall Switch Patcher.";
+        else failure="Unknown /atmosphere/package3 on SD. Restore official Atmosphere 1.12.3 (5a18bc2f0).";
+        goto done;
+    }
+    failure="Missing /bootloader/hekate_ipl.ini. Set up a Hekate pkg3 or fss0 entry.";
+    if(!exists(BOOT))goto done;
+    failure="Hekate conflict. Compare hekate_ipl.ini with /switch/openpak/system/boot.original before retrying.";
+    boot=boot_baseline(&bn);
+    if(!boot)goto done;
+    failure="Check hekate_ipl.ini for pkg3=atmosphere/package3 or fss0=atmosphere/package3 (64 KiB max).";
+    if(!openpak_boot_build(boot,bn,&new_boot,&new_bn))goto done;
     failure="Another tool's certificate overlay is in place; it was left alone";
     if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
        && !openpak_store_file_is_ours())goto done;
-    failure="OpenPak boot package changed; existing file preserved";
-    if(exists(OPENPAK_PACKAGE) && !same_file(OPENPAK_PACKAGE,base,n) && !same_file(OPENPAK_PACKAGE,previous,n) &&
-       !openpak_package_outdated() && !package_is_ours(OPENPAK_PACKAGE,kip,kn,loader,ln,fusee,fn,base,n))goto done;
+    // First installs and current packages need no second 8 MiB buffer. For an
+    // unknown package, compare against the pre-store ams_mitm-only build too.
+    if(exists(OPENPAK_PACKAGE) && !same_file(OPENPAK_PACKAGE,base,n) &&
+       !openpak_package_outdated() && !package_is_ours(OPENPAK_PACKAGE,kip,kn,loader,ln,fusee,fn,base,n)) {
+        size_t pn=0;
+        previous=read_file(PACKAGE,&pn,false);
+        failure="Could not verify the legacy package3. Check the SD card and restart in full memory mode.";
+        if(!previous || !openpak_package_build(previous,pn,kip,kn,NULL,0,NULL,0))goto done;
+        failure="OpenPak boot package changed; existing file preserved";
+        if(!same_file(OPENPAK_PACKAGE,previous,pn))goto done;
+        free(previous);previous=NULL;
+    }
     failure="Could not read the system certificates";
     source=system_store(&sn);ca=read_file(ASSET "ca.der",&cn,true);
     if(!source||!ca)goto done;
@@ -744,14 +819,25 @@ static bool system_remove(char *err,int errlen) {
     if(!recover_file(BOOT) || !recover_file(STORE)) {
         snprintf(err,errlen,"Could not recover interrupted system setup");return false;
     }
-    if(!exists(STATE "/boot.original") && !exists(STATE "/certificate.original") && !exists(STATE "/certificate.absent"))return true;
-    if(!managed_or_original(BOOT,STATE "/boot.managed",STATE "/boot.original",STATE "/boot.absent") ||
-       (!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
-        && !openpak_store_file_is_ours())) {
-        snprintf(err,errlen,"System files changed; originals kept in /switch/openpak/system");return false;
+    if(!exists(STATE "/boot.original") && !exists(STATE "/boot.managed") && !exists(STATE "/boot.absent") &&
+       !exists(STATE "/certificate.original") && !exists(STATE "/certificate.absent"))return true;
+    if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
+       && !openpak_store_file_is_ours()) {
+        snprintf(err,errlen,"Certificate overlay changed. Back it up and undo the other tool's changes before retrying Nintendo.");return false;
     }
-    if(!restore(BOOT,STATE "/boot.original",STATE "/boot.absent") ||
-       !restore(STORE,STATE "/certificate.original",STATE "/certificate.absent") || !erase(CACHE)) {
+    if(exists(STATE "/boot.original")) {
+        size_t n=0;
+        uint8_t *boot=boot_baseline(&n);
+        if(!boot) {
+            snprintf(err,errlen,"Hekate conflict. Back up hekate_ipl.ini and compare with /switch/openpak/system/boot.original.");return false;
+        }
+        bool restored=replace_file(BOOT,boot,n);
+        free(boot);
+        if(!restored) { snprintf(err,errlen,"Could not restore hekate_ipl.ini. Backups kept.");return false; }
+    } else if(exists(STATE "/boot.managed") || exists(STATE "/boot.absent")) {
+        snprintf(err,errlen,"Missing original Hekate configuration. Check /switch/openpak/system before retrying.");return false;
+    }
+    if(!restore(STORE,STATE "/certificate.original",STATE "/certificate.absent") || !erase(CACHE)) {
         snprintf(err,errlen,"Could not restore system setup; originals kept");return false;
     }
     // Keep the now-inactive package: it may still be open by the current boot.

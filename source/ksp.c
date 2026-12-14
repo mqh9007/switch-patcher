@@ -3,6 +3,7 @@
 // docs/save-data-cloud.md; the hekate behaviour cited here is v6.5.4 (bootloader/hos/pkg2.c,
 // pkg2_ini_kippatch.c, bdk/utils/ini.c).
 #include "ksp.h"
+#include "boot_path.h"
 
 #include <ctype.h>
 #include <limits.h>
@@ -264,9 +265,6 @@ static long number(const uint8_t *s, size_t at, size_t end) {   // atoi
     memcpy(v, s + at, n); v[n] = 0;
     return atol(v);
 }
-static bool value_is(const uint8_t *s, size_t at, size_t end, const char *v) {
-    return end - at == strlen(v) && !memcmp(s + at, v, end - at);
-}
 // hekate's kip1patch list: comma separated, case-insensitive, blanks trimmed.
 static bool token(const uint8_t *s, size_t at, size_t end, size_t *t, size_t *te) {
     while (at < end && (s[at] == ' ' || s[at] == '\t')) ++at;
@@ -309,7 +307,7 @@ int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc,
             for (int j = i + 1; j < count && !ends_entry(s, l[j]); ++j) {
                 size_t v;
                 if ((key_is(s, l[j], "pkg3", &v) || key_is(s, l[j], "fss0", &v)) &&
-                    (value_is(s, v, l[j].end, "atmosphere/package3") || value_is(s, v, l[j].end, "atmosphere/package3-openpak")))
+                    (boot_package_path(s + v, l[j].end - v, false) || boot_package_path(s + v, l[j].end - v, true)))
                     pkg3 = j;
                 else if (key_is(s, l[j], "emummc_force_disable", &v)) sysmmc = number(s, v, l[j].end) != 0;
                 else if (key_is(s, l[j], "stock", &v)) stock = number(s, v, l[j].end) != 0;

@@ -120,6 +120,10 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     boot_expected=boot_original.replace(b'pkg3=atmosphere/package3',b'pkg3=atmosphere/package3-openpak')
     assert boot_transform(boot_original)==boot_expected
     assert boot_transform(b'  fss0 = atmosphere/package3  \n')==b'  fss0 = atmosphere/package3-openpak  \n'
+    for path in [b'/atmosphere/package3',b'Atmosphere/Package3',b'/ATMOSPHERE/PACKAGE3']:
+        assert boot_transform(b'pkg3='+path)==b'pkg3='+path+b'-openpak'
+    assert boot_transform(b'pkg3=//atmosphere/package3') is None
+    assert boot_transform(b'pkg3=atmosphere/package3'+b' '*65512) is None
     for unsupported in [b'',b'[CFW]\npayload=custom.bin\n',b'pkg3=atmosphere/package3-openpak',b'pkg3=atmosphere/package3\0',b'#pkg3=atmosphere/package3']:
         assert boot_transform(unsupported) is None
     print('PASS: boot-entry selection preserves formatting and rejects unsupported configurations')
@@ -391,6 +395,19 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             if existing is not None:overlay.parent.mkdir(parents=True);overlay.write_bytes(existing)
             root_bytes=str(root).encode();c.c_char_p.in_dll(api,'openpak_root').value=root_bytes
             err=c.create_string_buffer(256)
+            for data,reason in [(b'short',b'Wrong'),(original[:-1]+bytes([original[-1]^1]),b'Unknown')]:
+                package.write_bytes(data)
+                assert not api.openpak_system_install(err,256) and reason in err.value,err.value
+                assert not alternate.exists() and boot.read_bytes()==boot_original
+            old=scratch/'ams-1.12.2/sd/atmosphere/package3'
+            if old.is_file():
+                package.write_bytes(old.read_bytes())
+                assert not api.openpak_system_install(err,256) and b'1.12.2 on SD' in err.value,err.value
+            package.write_bytes(original)
+            original_stat=package.stat()
+            boot.unlink()
+            assert not api.openpak_system_install(err,256) and b'Missing /bootloader' in err.value
+            boot.write_bytes(boot_original)
             assert api.openpak_system_install(err,256),err.value
             assert boot.read_bytes()==boot_expected and package.read_bytes()==original
             patched=alternate.read_bytes();assert patched==store
@@ -405,7 +422,7 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             overlay.write_bytes(b'changed elsewhere')
             assert not api.openpak_system_install(err,256)
             assert overlay.read_bytes()==b'changed elsewhere'
-            assert not api.openpak_system_remove(err,256)
+            assert not api.openpak_system_remove(err,256) and b'Certificate overlay' in err.value
             assert boot.read_bytes()==boot_expected
             # An overlay of ours in another layout (what an older build wrote): re-apply replaces it.
             overlay.write_bytes((state/'certificate.managed').read_bytes()+b'\0\0\0\0')
@@ -427,8 +444,20 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             for n,data in kept.items():(state/n).write_bytes(data)
             overlay.write_bytes((state/'certificate.managed').read_bytes())
             boot.write_bytes(boot_expected+b'# user edit\n')
-            assert not api.openpak_system_remove(err,256)
-            boot.write_bytes(boot_expected)
+            assert not api.openpak_system_remove(err,256) and b'Hekate conflict' in err.value
+            assert not api.openpak_system_install(err,256) and b'Hekate conflict' in err.value
+            assert boot.read_bytes()==boot_expected+b'# user edit\n'
+            # Hekate menu edits survive re-apply and removal. The original stays untouched.
+            edited=boot_expected.replace(b'autoboot=4',b'autoboot=12\r\nbootwait=3')
+            boot.write_bytes(edited)
+            assert api.openpak_system_install(err,256),err.value
+            assert (state/'boot.original').read_bytes()==boot_original and boot.read_bytes()==edited
+            edited=edited.replace(b'bootwait=3',b'bootwait=0')
+            boot.write_bytes(edited)
+            assert api.openpak_system_remove(err,256),err.value
+            assert boot.read_bytes()==edited.replace(b'package3-openpak',b'package3')
+            boot.write_bytes(boot_original)
+            assert api.openpak_system_install(err,256),err.value
             assert api.openpak_system_remove(err,256),err.value
             assert boot.read_bytes()==boot_original
             assert package.read_bytes()==original

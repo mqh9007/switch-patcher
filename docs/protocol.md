@@ -191,3 +191,17 @@ them.
 The game-invitation service `*.five.nintendo.net` is included in the managed hosts
 list. Earlier builds omitted it, preventing the native invitation applet from
 reaching OpenPak in configurations that block Nintendo hosts.
+
+## Setup conflict recovery
+
+Package diagnostics distinguish unreadable files, wrong sizes, the previous
+Atmosphère 1.12.2 release, unrecognized images and a failed rebuild of a verified
+image. Reports contain only the fixed diagnostic text. The stock digest check
+still requires the corrected 1.12.3 release. Only an unrecognized existing
+OpenPak package needs the extra legacy comparison build.
+
+Hekate paths accept one optional leading slash and case variations on FAT.
+On reapply or removal, Switch Patcher keeps ordinary leading `[config]` settings
+if every launch entry still matches the managed or original snapshot. It never
+updates the initial backup to accept a conflict. For other differences, see
+[SD card checks](https://docs.openpak.org/players/setup/switch-inspector/).
