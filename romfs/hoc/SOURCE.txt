@@ -1,0 +1,16 @@
+Optional components of OpenPak Switch Patcher v0.3.43 (GPLv2, see LICENSE.HOC).
+The patcher installs them only in OpenPak + HOC mode.
+
+hoc.kip (uncompressed Loader, SHA-256)
+1b0ea3897439c49ddf8ae864a6bc6e9d1e8b9b1af98fafedd235ca096b27eff7
+Build inputs and commands:
+https://github.com/openpak/switch-patcher/blob/v0.3.43/tools/build-hoc-loader.sh
+https://github.com/openpak/switch-patcher/blob/v0.3.43/tools/atmosphere-store-trust.patch
+
+sys-clk-hoc.nsp (regular exefs.nsp, SHA-256)
+c535dd96c1c6275535da29f80dc81222666d55852bf367fcd9d9bf9e43aa9739
+https://github.com/ppkantorski/Horizon-OC/releases/download/2.6.1.3/sys-clk-hoc.zip
+Archive SHA-256 7ea6eb05afc9695473cc048098e37b3e930875b9693475f8440946bcf0487eb0
+Source and build workflow:
+https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3/Source/sys-clk-hoc
+https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3/.github/workflows

@@ -1,25 +1,49 @@
-# Horizon-OC Loader for console testing
+# OpenPak + HOC
 
-**Experimental.** This is a separate build for testing on a dedicated emuMMC SD
-card. Console boot, eShop launch, clock control and stability are unverified.
-Keep a working recovery card and complete backups of NAND, PRODINFO, emuMMC and
-SD contents. [Horizon-OC warns about storage corruption](https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3#%EF%B8%8F-disclaimer).
-HOC defaults can change clocks even with no user profile.
+Switch Patcher v0.3.43 includes an optional Horizon-OC mode. **Physical testing is
+pending.** Use a dedicated emuMMC test card, a working recovery card and complete
+backups of NAND, PRODINFO, emuMMC and SD contents. Defaults can change clocks
+without a profile. [Horizon-OC warns about storage corruption](https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3).
 
-## How it fits
+## Choosing a mode
 
-Atmosphère selects the first Loader with program ID `0100000000000001`.
-The external `/atmosphere/kips/hoc.kip` takes precedence over the Loader in
-`package3`. The [sys-clk-hoc release](https://github.com/ppkantorski/Horizon-OC/releases/tag/2.6.1.3)
-contains only the clock sysmodule. It reads a configuration table from that
-exact external path.
+- **OpenPak** installs the standard OpenPak setup.
+- **OpenPak + HOC** runs the same setup with the combined Loader and sys-clk-hoc.
+  Boot emuMMC, select the row with **A**, then press **Y** to accept the first-use
+  warning or **B** to cancel. Acceptance is saved after a successful install.
+- **Nintendo** removes OpenPak network and boot changes.
 
-The build uses corrected Atmosphère 1.12.3 (`5a18bc2f0`) with the same
-`ldr_meta.cpp` change as the [standard package](install-trust.md). It overlays
-the pinned fork's process creation code, OC sources and Loader capabilities.
-This includes the PCV memory allocation and HOC's additional I/O mapping.
-The regular OpenPak package still supplies fusee. Its package builder rejects
-changed KIP capabilities by design. Leave that check intact.
+Both other modes remove patcher-managed HOC components. Accept the reboot and
+use your normal hekate launch entry. The first-install **More configs** entries
+do not select the HOC Loader. Remove HOC before updating Atmosphère or switching
+cards. External KIPs and sysmodules can affect other boot entries on the same SD.
+
+## Files and recovery
+
+The patcher verifies the corrected Atmosphère 1.12.3 package and its bundled
+assets before activating HOC. It places the uncompressed Loader at
+`/atmosphere/kips/hoc.kip` for fusee and the sys-clk-hoc reader. Hekate
+[loads overrides after pkg3 or fss0](https://github.com/CTCaer/hekate/blob/v6.5.6/README.md).
+The patcher adds `kip1=switch/openpak/system/hoc/boot/*` after each eligible emuMMC package
+line for an identical private copy. This keeps other KIPs out of that wildcard.
+The standard package and its capability checks stay unchanged.
+
+The clock module uses `/atmosphere/contents/00FF0000636C6BFF/exefs.nsp` and
+`flags/boot2.flag`. Existing files at those paths and an existing `hoc.kip`
+are parked as `*.original` in `/switch/openpak/system/hoc/`. They stay inactive
+when you leave HOC. Profiles are untouched. Keep that folder and do not install
+other clock modules or rewrite either Loader while HOC is active.
+
+The patcher stages verified bytes and enables boot2 last. Failed setup rolls
+back the HOC files. Reopening the patcher recovers an interrupted file switch.
+If it reports a conflict, back up changed files and move them outside the boot
+paths before retrying. Do not overwrite the originals. To restore your previous
+tools, first leave HOC mode, power off and restore your own backups separately.
+
+If the console fails to boot, power off and use a PC to back up the card. Move
+the managed clock module and flag, both Loader copies and any other conflicting
+clock modules off the card. The private wildcard can stay empty. Boot the
+standard OpenPak entry and reselect **OpenPak** to clear the managed state.
 
 ## Build and check
 
@@ -45,24 +69,10 @@ temporary SD tree. These checks cannot establish runtime compatibility.
 The output is a GPLv2 Loader. Retain the source archives, build instructions,
 OpenPak patch and upstream licences with any test distribution.
 
-## Console acceptance and rollback
+## Console acceptance
 
-1. On the isolated test card, verify the standard OpenPak boot entry, Switch
-   Patcher and an installed OpenPak eShop title first. Record console revision,
-   firmware, Atmosphère build and the candidate checksum.
-2. With power off, stage only the verified candidate at `/atmosphere/kips/hoc.kip`.
-   Keep all other Loader overrides and clock modules off the card. Test the
-   same boot and title launches again. The standard patcher warns for every
-   external Loader, including the candidate. A warning cannot identify its contents.
-3. Test the pinned release's regular sysmodule separately with no other sys-clk
-   variant present. Verify the table is read, check clock reporting, launch
-   and exit a game, suspend, resume and cold boot. Stop on any instability.
-   Repeat on Erista and Mariko before claiming support. Do not use tools
-   that replace or rewrite the candidate during these checks.
-4. Power off, remove the test sysmodule and move the candidate out of
-   `/atmosphere/kips`. Confirm the original OpenPak entry and titles still
-   work without the override warning. Restore the original card if needed.
-
-External KIPs affect every boot path that reads that directory. Switching
-networks leaves them installed. Remove the test files before booting other
-entries or updating Atmosphère. No HOC files are shipped by the release workflow.
+On both Erista and Mariko, record the firmware and Atmosphère build. Check the
+standard setup first, cancel the HOC prompt, then enable and reboot into the
+regular emuMMC entry. Verify the patcher and an OpenPak eShop title launch,
+clock reporting, suspend and resume, cold boot, reapplication and both exit
+paths. Stop at any instability. Check that backups and profiles survive.

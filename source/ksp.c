@@ -289,7 +289,7 @@ static bool ends_entry(const uint8_t *s, line_t l) {
     return l.end == l.at || s[l.at] == '#' || s[l.at] == '{' || s[l.at] == '[';
 }
 
-int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc, bool emummc_enabled,
+static int boot_edit(const uint8_t *s, size_t n, bool enable, bool emummc, bool emummc_enabled, bool hoc,
                            uint8_t **out, size_t *out_size) {
     if (!s) n = 0;
     if (!text(s, n)) return -1;
@@ -299,6 +299,16 @@ int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc,
     char *after = calloc((size_t)count + 1, 1);      // enable: kip1patch goes after this line
     if (!after) { free(l); return -2; }
     bool found = false;
+    // Do not leave an explicit user reference dangling when hoc.kip is parked.
+    if (hoc) for (int i = 0; i < count; ++i) {
+        size_t v;
+        if (!key_is(s, l[i], "kip1", &v)) continue;
+        if (v < l[i].end && s[v] == '/') ++v;
+        const char *path = "atmosphere/kips/hoc.kip";
+        if (l[i].end-v >= strlen(path) && !strncasecmp((const char *)s+v, path, strlen(path))) {
+            free(l); free(after); return -1;
+        }
+    }
     if (enable) {
         for (int i = 0; i < count; ++i) {
             if (!header(s, l[i]) || (l[i].end - l[i].at == 8 && !memcmp(s + l[i].at, "[config]", 8))) continue;
@@ -311,7 +321,7 @@ int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc,
                     pkg3 = j;
                 else if (key_is(s, l[j], "emummc_force_disable", &v)) sysmmc = number(s, v, l[j].end) != 0;
                 else if (key_is(s, l[j], "stock", &v)) stock = number(s, v, l[j].end) != 0;
-                asked |= requests(s, l[j]);
+                if (!hoc) asked |= requests(s, l[j]);
             }
             // A stock entry is the way back to Nintendo: its FS stays as Nintendo shipped it.
             if (pkg3 < 0 || stock || (!sysmmc && emummc_enabled) != emummc) continue;
@@ -346,12 +356,23 @@ int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc,
             bool last = l[i].next == l[i].end;      // no newline after the pkg3 line
             const char *le = l[i].next - l[i].end == 2 ? "\r\n" : eol;
             if (last) puts_(&o, le);
-            puts_(&o, "kip1patch=" OPENPAK_KSP_PATCH);
+            // Hekate merges KIPs in order. An empty private wildcard also
+            // permits boot after manual recovery removes the Loader.
+            puts_(&o, hoc ? "kip1=switch/openpak/system/hoc/boot/*" : "kip1patch=" OPENPAK_KSP_PATCH);
             if (!last) puts_(&o, le);
         }
     }
     free(l); free(after);
     return finish(&o, s, n, out, out_size);
+}
+
+int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc, bool emummc_enabled,
+                           uint8_t **out, size_t *out_size) {
+    return boot_edit(s, n, enable, emummc, emummc_enabled, false, out, out_size);
+}
+
+int openpak_hoc_boot_build(const uint8_t *s, size_t n, uint8_t **out, size_t *out_size) {
+    return boot_edit(s, n, true, true, true, true, out, out_size);
 }
 
 bool openpak_ksp_emummc_enabled(const uint8_t *s, size_t n) {

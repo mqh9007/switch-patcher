@@ -125,8 +125,8 @@ right and does not rewrite it.
 **Another Loader on the card.** fusee loads `/atmosphere/kips/*.kip` and `*.kip1` before the
 package and keeps the first KIP for each program id, so a Loader there (Horizon OC's `hoc.kip`
 is one) replaces OpenPak's and store titles stop launching. After a successful enable the NRO
-looks for one, the way fusee would, and names it in a warning; setup still succeeds and the file
-is never touched.
+looks for one, the way fusee would, and names it in a warning; standard setup still succeeds and unmanaged files stay in place.
+[OpenPak + HOC](horizon-oc.md) backs up an existing hoc.kip and uses a combined Loader.
 
 ## First install: the boot zip
 

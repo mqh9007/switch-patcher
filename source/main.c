@@ -57,8 +57,10 @@ static const Color WARN_BG = {0x2c, 0x24, 0x14, 255};
 // The whole tool is one choice: which network this console talks to. Choosing
 // OpenPak installs everything OpenPak needs together — hosts, CA, News patches
 // and the store-trust boot package; choosing Nintendo removes all of it.
-enum { IT_NINTENDO, IT_OPENPAK, IT_COUNT };
-static const char *const item_labels[IT_COUNT] = {"Nintendo", "OpenPak"};
+enum { IT_NINTENDO, IT_OPENPAK, IT_HOC, IT_COUNT };
+static const char *const item_labels[IT_COUNT] = {"Nintendo", "OpenPak", "OpenPak + HOC"};
+static bool hoc_active;
+static int current_mode(bool on) { return !on ? IT_NINTENDO : hoc_active ? IT_HOC : IT_OPENPAK; }
 
 // server.txt when the user set one; otherwise the network profile's server address when
 // there is one (so moving the server is not a new NRO), else the built-in one.
@@ -153,6 +155,30 @@ static char ksp_note[160];
 // Why the hosts updater (openpak-fetchd) was not installed or not fully removed; "" when it went through.
 static char fetchd_note[160];
 
+static void render_hoc_warning(void) {
+    gfx_begin();
+    gfx_clear(PAPER);
+    draw_mark(72, 48, 56);
+    txt_draw(146, 54, PX_TITLE, TXT_LEFT, STRONG, "OpenPak + HOC");
+    gfx_rect(72, 132, GFX_W - 144, 1, LINE);
+    txt_draw(72, 172, PX_TITLE, TXT_LEFT, WARN, "Experimental overclocking");
+    const char *lines[] = {
+        "This installs Horizon-OC and sys-clk-hoc. Console testing is incomplete.",
+        "Default clocks can change even without a profile. RAM overclocking can",
+        "corrupt NAND or SD data. Use a separate emuMMC card and full backups.",
+        "The files can affect other boot entries on this SD card.",
+        "Existing hoc.kip and sys-clk files are moved to /switch/openpak/system/hoc.",
+        "Select OpenPak or Nintendo to remove managed HOC. Backups stay inactive."
+    };
+    for (unsigned i = 0; i < sizeof(lines)/sizeof(lines[0]); ++i)
+        txt_draw(72, 244 + i * 44, PX_BODY, TXT_LEFT, INK, "%s", lines[i]);
+    gfx_rect(72, 604, GFX_W - 144, 1, LINE);
+    int x = 72;
+    x += draw_hint(x, 628, "B", "Cancel");
+    draw_hint(x, 628, "Y", "I accept the risk and have backups");
+    gfx_end();
+}
+
 static void render_diagnostics(const diagnostics *d, bool repairable, bool confirm, const char *note) {
     gfx_begin();
     gfx_clear(PAPER);
@@ -196,7 +222,7 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
     txt_draw(margin + 74, 50, PX_TITLE, TXT_LEFT, STRONG, "OpenPak Switch Patcher");
     txt_draw(margin + 76, 92, PX_LABEL, TXT_LEFT, MUTED, "Network selector");
 
-    const char *pill = on ? "OPENPAK" : "NINTENDO";
+    const char *pill = !on ? "NINTENDO" : hoc_active ? "OPENPAK + HOC" : "OPENPAK";
     int pill_w = txt_width(PX_LABEL, "%s", pill) + 40;
     gfx_rounded(GFX_W - margin - pill_w, 58, pill_w, 40, 20, on ? OK_BG : WARN_BG);
     gfx_rounded_outline(GFX_W - margin - pill_w, 58, pill_w, 40, 20, on ? OK : WARN);
@@ -205,16 +231,16 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
     gfx_rect(margin, 132, card_w, 1, LINE);
 
     // The list
-    const int row_h = 72;
-    const int card_y = 164, card_h = row_h * IT_COUNT + 24;
+    const int row_h = 56;
+    const int card_y = 144, card_h = row_h * IT_COUNT + 24;
     gfx_rounded(margin, card_y, card_w, card_h, 18, RAISED);
     gfx_rounded_outline(margin, card_y, card_w, card_h, 18, LINE);
 
     for (int i = 0; i < IT_COUNT; i++) {
-        bool active = (i == IT_OPENPAK) == on;
+        bool active = i == current_mode(on);
         int y = card_y + 12 + i * row_h;
         draw_item(margin + 12, y, card_w - 24, row_h, i == sel, item_labels[i],
-                  active ? "Active" : "", active ? (on ? OK : WARN) : MUTED);
+                  active ? "Active" : i == IT_HOC ? "Experimental" : "", active ? (on ? OK : WARN) : i == IT_HOC ? WARN : MUTED);
         if (i + 1 < IT_COUNT) gfx_rect(margin + 38, y + row_h, card_w - 76, 1, LINE);
     }
 
@@ -306,19 +332,24 @@ int main(void) {
 
     char ip[64];
     char status[192] = "";
+    bool recovered = openpak_hoc_recover();
+    hoc_active = openpak_hoc_active();
+    bool hoc_prompt = false;
     bool on = openpak_enabled();
     char firmware[64] = "";
     bool supported = openpak_firmware_supported(firmware, sizeof(firmware));
     // Online check first, so what the tool would install is openpak.org's current set.
-    render(OPENPAK_SERVER, on, on ? IT_OPENPAK : IT_NINTENDO, "Checking openpak.org for network updates...", false, false);
+    render(OPENPAK_SERVER, on, current_mode(on), "Checking openpak.org for network updates...", false, false);
     openpak_network_refresh(net_note, sizeof(net_note));
     load_ip(ip, sizeof(ip));
     bool confirm_reboot = false;
-    int sel = on ? IT_OPENPAK : IT_NINTENDO;
+    int sel = current_mode(on);
     // A console that was on OpenPak and has since been updated to a firmware it does not know is in an
     // unsupported state: warn at launch and point at the fix (select Nintendo, which
     // removes cleanly on any firmware).
-    if (!assets_ready)
+    if (!recovered)
+        snprintf(status, sizeof(status), "HOC recovery failed. Check SD backups before rebooting.");
+    else if (!assets_ready)
         snprintf(status, sizeof(status), "Cannot read app files. Reinstall the patcher. Nintendo recovery is available.");
     else if (on && !supported)
         snprintf(status, sizeof(status), "Unsupported firmware %s. Select Nintendo to remove OpenPak.", firmware);
@@ -342,6 +373,20 @@ int main(void) {
         u64 down = padGetButtonsDown(&pad);
         char err[128] = "";
 
+        bool accepted = false;
+        if (hoc_prompt) {
+            if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
+                hoc_prompt = false;
+                down = 0;
+            } else if (down & HidNpadButton_Y) {
+                hoc_prompt = false;
+                accepted = true;
+                down = HidNpadButton_A;
+            } else {
+                render_hoc_warning();
+                continue;
+            }
+        }
         if (testing) {
             bool can_repair = on && assets_ready && supported && !pending;
             if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
@@ -412,7 +457,7 @@ int main(void) {
         } else if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
             break;
         } else if (down & HidNpadButton_A) {
-            bool want_openpak = (sel == IT_OPENPAK);
+            bool want_openpak = sel != IT_NINTENDO;
             // Installing on an unsupported firmware is refused before a
             // single file is written. Removal (Nintendo) is allowed on any firmware, so a
             // console updated after installing can always clean up.
@@ -429,7 +474,17 @@ int main(void) {
             }
             // Selecting the network already in use re-applies it rather than refusing: that is
             // how a console picks up a new CA or new host rules after the tool is updated.
-            bool again = (want_openpak == on);
+            if (sel == IT_HOC && !accepted && !openpak_hoc_accepted()) {
+                hoc_prompt = true;
+                render_hoc_warning();
+                continue;
+            }
+            bool again = sel == current_mode(on);
+            if (!openpak_hoc_begin(sel == IT_HOC, err, sizeof(err))) {
+                snprintf(status, sizeof(status), "Failed: %s", err);
+                render(ip, on, sel, status, false, false);
+                continue;
+            }
             bool applied = want_openpak ? openpak_system_install(err, sizeof(err))
                                         : openpak_system_remove(err, sizeof(err));
             if (applied) {
@@ -459,15 +514,17 @@ int main(void) {
             }
             if (applied) applied = want_openpak ? openpak_enable(ip, err, sizeof(err))
                                                : openpak_disable(err, sizeof(err));
+            applied = openpak_hoc_finish(applied, err, sizeof(err));
+            hoc_active = openpak_hoc_active();
             if (applied) {
                 on = want_openpak;
                 pending = confirm_reboot = true;
                 snprintf(status, sizeof(status), again ? "%s setup updated. Reboot to apply?"
                                                        : "%s selected. Reboot to apply?",
-                         want_openpak ? "OpenPak" : "Nintendo");
+                         item_labels[sel]);
                 // A warning, not a failure: everything else works, only store titles will not launch.
                 char kip[64];
-                if (want_openpak && openpak_loader_override(kip, sizeof(kip)))
+                if (want_openpak && !hoc_active && openpak_loader_override(kip, sizeof(kip)))
                     snprintf(loader_note, sizeof(loader_note),
                              "Store titles will not launch: /atmosphere/kips/%s replaces OpenPak's Loader.", kip);
                 else

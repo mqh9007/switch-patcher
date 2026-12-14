@@ -20,9 +20,13 @@ OpenPak's Switch Patcher.
 
 ## Horizon-OC
 
-The standard Horizon-OC Loader overrides the Loader needed by OpenPak eShop titles.
-An [experimental combined Loader](docs/horizon-oc.md) is available as a separate
-source build for console testing. It is excluded from normal installs and updates.
+Choose **OpenPak**, **OpenPak + HOC** or **Nintendo**. On emuMMC, the optional
+HOC mode installs the bundled combined Loader and sys-clk-hoc 2.6.1.3. No separate
+download is needed. Press **Y** to accept the first-use warning or **B** to cancel.
+Selecting either other mode removes the managed HOC files and keeps profiles.
+
+**Experimental.** Physical console testing is pending. RAM overclocking can corrupt
+storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before enabling.
 
 ## Network Diagnostics
 

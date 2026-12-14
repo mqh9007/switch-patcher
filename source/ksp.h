@@ -74,6 +74,9 @@ int openpak_ksp_patches_build_for(const uint8_t *source, size_t size, bool enabl
 int openpak_ksp_boot_build(const uint8_t *source, size_t size, bool enable, bool emummc, bool emummc_enabled,
                            uint8_t **out, size_t *out_size);
 
+// Add the private HOC wildcard only to managed emuMMC launch entries.
+int openpak_hoc_boot_build(const uint8_t *s, size_t n, uint8_t **out, size_t *out_size);
+
 // emuMMC/emummc.ini as hekate reads it: [emummc] enabled= non-zero.
 bool openpak_ksp_emummc_enabled(const uint8_t *source, size_t size);
 

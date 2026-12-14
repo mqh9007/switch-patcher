@@ -43,3 +43,11 @@ bool openpak_fetchd_remove(char *note, int len);
 // Installed, armed and has completed a cycle (log touched) within 12 hours: the hosts block is kept
 // current without the NRO.
 bool openpak_fetchd_active(void);
+
+// Stage optional HOC changes before network setup. Finish commits or restores
+// the previous HOC files. Recover an interrupted transition at startup.
+bool openpak_hoc_recover(void);
+bool openpak_hoc_active(void);
+bool openpak_hoc_accepted(void);
+bool openpak_hoc_begin(bool enable, char *err, int len);
+bool openpak_hoc_finish(bool success, char *err, int len);

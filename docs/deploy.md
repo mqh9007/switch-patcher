@@ -24,6 +24,12 @@ For offline testing without installing the HOME title, `python3 tools/build-home
 packages the NRO alone into `switch/OpenPak-Switch-Patcher/`. To test certificate store compatibility
 offline, add `--cert-store /path/to/ssl_TrustedCerts.bdf` to `tools/test-system.py`.
 
+## Optional clock module
+
+The same NSP carries [OpenPak + HOC](horizon-oc.md). The boot ZIP remains
+standard. Use the regular emuMMC launch entry after selection. Never add an
+explicit `kip1=atmosphere/kips/hoc.kip` line to a profile the patcher manages.
+
 ## Updates
 
 Updates come from the OpenPak eShop: the store serves each release as the update
@@ -74,7 +80,7 @@ hardware verification on emuMMC before tagging a release.
 
 There is no SD patch file: this fusee reads no `/atmosphere/kip_patches`. A Loader
 KIP in `/atmosphere/kips` (Horizon OC's `hoc.kip`, for example) is loaded ahead of
-OpenPak's; enable names it in a warning and leaves it alone. Proven on hardware
+OpenPak's under fusee. Standard mode warns about unmanaged overrides. HOC mode manages its own Loader. Proven on hardware
 2026-10-04 (JKSV installed from the eShop and ran). See
 [`docs/install-trust.md`](install-trust.md) for the derivation, the package
 layout, upgrading from the `ams_mitm`-only package, and recovery.

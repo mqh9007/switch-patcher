@@ -25,6 +25,14 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #endif
 
 #define STATE "/switch/openpak/system"
+#define HOC_DIR STATE "/hoc"
+#define HOC_TITLE "/atmosphere/contents/00FF0000636C6BFF"
+#define HOC_ON HOC_DIR "/active"
+#define HOC_ADD HOC_DIR "/enabling"
+#define HOC_DROP HOC_DIR "/disabling"
+#define HOC_ACCEPT HOC_DIR "/accepted-1"
+#define HOC_BOOT HOC_DIR "/boot"
+#define HOC_SHA "1b0ea3897439c49ddf8ae864a6bc6e9d1e8b9b1af98fafedd235ca096b27eff7"
 #define PACKAGE "/atmosphere/package3"
 #define STORE "/atmosphere/contents/0100000000000800/romfs/ssl_TrustedCerts.bdf"
 #define CACHE "/atmosphere/contents/0100000000000800/romfs_metadata.bin"
@@ -736,6 +744,13 @@ bool openpak_system_install(char *err,int errlen) {
     if(!boot)goto done;
     failure="Check hekate_ipl.ini for pkg3=atmosphere/package3 or fss0=atmosphere/package3 (64 KiB max).";
     if(!openpak_boot_build(boot,bn,&new_boot,&new_bn))goto done;
+    if(exists(HOC_ADD) || (exists(HOC_ON) && !exists(HOC_DROP))) {
+        uint8_t *with_hoc=NULL;
+        size_t hn=0;
+        failure="Check emuMMC boot entry. Remove manual kip1=atmosphere/kips/hoc.kip first.";
+        if(openpak_hoc_boot_build(new_boot,new_bn,&with_hoc,&hn)!=1)goto done;
+        free(new_boot);new_boot=with_hoc;new_bn=hn;
+    }
     failure="Another tool's certificate overlay is in place; it was left alone";
     if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
        && !openpak_store_file_is_ours())goto done;
@@ -791,11 +806,12 @@ done:
 // Loader there (Horizon OC's hoc.kip is one) replaces the one OpenPak puts in its package, and
 // store titles stop launching. Same test as fusee: a .kip or .kip1 name, KIP1, and a file size
 // that matches the header. The file is only named, never touched.
-bool openpak_loader_override(char *name,int len) {
+static bool loader_override(char *name,int len,bool skip_hoc) {
     char dir[512];path(dir,"/atmosphere/kips");
     DIR *d=opendir(dir);if(!d)return false;
     bool found=false;
     for(struct dirent *e;!found && (e=readdir(d));) {
+        if(skip_hoc && !strcasecmp(e->d_name,"hoc.kip"))continue;
         size_t nl=strlen(e->d_name);
         if(!(nl>=4 && !strcmp(e->d_name+nl-4,".kip")) && !(nl>=5 && !strcmp(e->d_name+nl-5,".kip1")))continue;
         char full[800];snprintf(full,sizeof(full),"%s/%s",dir,e->d_name);
@@ -807,6 +823,176 @@ bool openpak_loader_override(char *name,int len) {
         if(found)snprintf(name,len,"%s",e->d_name);
     }
     closedir(d);return found;
+}
+
+bool openpak_loader_override(char *name,int len) {
+    return loader_override(name,len,false);
+}
+
+// External HOC files are global to the SD. Store backups outside Atmosphere's
+// scan paths. The flag is always installed last and removed first.
+typedef struct { const char *live, *asset, *sha, *original, *stage; } HocFile;
+static const HocFile hoc_files[] = {
+    {HOC_BOOT "/hoc.kip", ASSET "hoc/hoc.kip", HOC_SHA,
+     HOC_DIR "/boot.kip.original", HOC_DIR "/boot.stage"},
+    {"/atmosphere/kips/hoc.kip", ASSET "hoc/hoc.kip", HOC_SHA,
+     HOC_DIR "/hoc.kip.original", HOC_DIR "/loader.stage"},
+    {HOC_TITLE "/exefs.nsp", ASSET "hoc/sys-clk-hoc.nsp",
+     "c535dd96c1c6275535da29f80dc81222666d55852bf367fcd9d9bf9e43aa9739",
+     HOC_DIR "/exefs.nsp.original", HOC_DIR "/clock.stage"},
+    {HOC_TITLE "/flags/boot2.flag", NULL, NULL,
+     HOC_DIR "/boot2.flag.original", HOC_DIR "/flag.stage"}
+};
+enum { HOC_COUNT = sizeof(hoc_files)/sizeof(hoc_files[0]) };
+
+static bool hoc_matches(const HocFile *f,const char *file) {
+    if(!f->sha)return same_file(file,"",0);
+    size_t n=0;
+    uint8_t *b=read_file(file,&n,false);
+    bool ok=b && fingerprint(b,n,f->sha);
+    free(b);
+    return ok;
+}
+
+bool openpak_hoc_active(void) {
+    if(!exists(HOC_ON) || exists(HOC_DROP))return false;
+    for(int i=0;i<HOC_COUNT;i++)
+        if(!hoc_matches(&hoc_files[i],hoc_files[i].live))return false;
+    return true;
+}
+bool openpak_hoc_accepted(void) { return same_file(HOC_ACCEPT,"yes",3); }
+
+// The journal records which destinations existed before the first rename.
+// Recover in reverse order, even after a power loss between two renames.
+static bool hoc_undo(void) {
+    bool adding=exists(HOC_ADD);
+    const char *journal=adding?HOC_ADD:HOC_DROP;
+    if(!exists(journal))return true;
+    if(adding && (exists(HOC_DROP) || exists(HOC_ON)))return false;
+    size_t n=0;
+    uint8_t *b=read_file(journal,&n,false);
+    int prior=b && n==1 ? b[0] : -1;
+    free(b);
+    if(prior<0 || prior>=(1<<HOC_COUNT))return false;
+    for(int j=0;j<HOC_COUNT;j++) {
+        int i=adding?HOC_COUNT-1-j:j;
+        const HocFile *f=&hoc_files[i];
+        if(adding) {
+            bool had=prior&(1<<i);
+            if(had && !exists(f->original))continue; // not moved, or already restored
+            if(exists(f->live) && (!hoc_matches(f,f->live) || !erase(f->live)))return false;
+            if(had && !move(f->original,f->live))return false;
+        } else if((prior&(1<<i)) && !exists(f->live)) {
+            if(!hoc_matches(f,f->stage) || !move(f->stage,f->live))return false;
+        }
+    }
+    return erase(journal);
+}
+
+bool openpak_hoc_recover(void) {
+    // Removing the active marker commits a deactivation.
+    if(exists(HOC_DROP) && !exists(HOC_ON) && !exists(HOC_ADD))return erase(HOC_DROP);
+    return hoc_undo();
+}
+
+bool openpak_hoc_finish(bool success,char *err,int len) {
+    if(success && exists(HOC_ADD)) {
+        if(move(HOC_ADD,HOC_ON)) {
+            replace_file(HOC_ACCEPT,"yes",3); // if unavailable, ask again next time
+            return true;
+        }
+        success=false;
+    } else if(success && exists(HOC_DROP)) {
+        if(erase(HOC_ON)) {
+            erase(HOC_DROP);
+            for(int i=0;i<HOC_COUNT;i++)erase(hoc_files[i].stage);
+            return true;
+        }
+        success=false;
+    } else if(success)return true;
+    if(!hoc_undo())snprintf(err,len,"HOC recovery failed. Check SD backups before rebooting.");
+    else if(!err[0])snprintf(err,len,"Could not commit HOC mode. Retry before rebooting.");
+    return false;
+}
+
+static bool hoc_boot_clean(bool active) {
+    char dir[512];path(dir,HOC_BOOT);
+    DIR *d=opendir(dir);
+    if(!d)return errno==ENOENT;
+    bool clean=true;
+    for(struct dirent *e;(e=readdir(d));) {
+        if(!strcmp(e->d_name,".") || !strcmp(e->d_name,".."))continue;
+        if(active && !strcasecmp(e->d_name,"hoc.kip"))continue;
+        clean=false;break;
+    }
+    closedir(d);
+    return clean;
+}
+
+bool openpak_hoc_begin(bool enable,char *err,int len) {
+    if(!openpak_hoc_recover()) {
+        snprintf(err,len,"HOC recovery failed. Check SD backups before rebooting.");return false;
+    }
+    bool active=exists(HOC_ON);
+    if(!enable && !active)return true;
+    if(enable && on_emummc()!=1) {
+        snprintf(err,len,"HOC requires emuMMC. Boot your emuMMC entry and retry.");return false;
+    }
+    if(enable) {
+        char other[128];
+        if(!hoc_boot_clean(active) || loader_override(other,sizeof(other),true) || exists(HOC_TITLE "/exefs")) {
+            snprintf(err,len,"Conflicting Loader or clock override. Back it up and disable it first.");return false;
+        }
+        size_t n=0;
+        uint8_t *base=read_file(PACKAGE,&n,false);
+        bool valid=base && n==PACKAGE_SIZE && fingerprint(base,n,STOCK_SHA256);
+        free(base);
+        if(!valid) {
+            snprintf(err,len,"HOC needs official Atmosphere 1.12.3 (5a18bc2f0).");return false;
+        }
+        if(active && openpak_hoc_active())return true;
+        if(active) {
+            snprintf(err,len,"HOC files changed. Select standard OpenPak before reinstalling HOC.");return false;
+        }
+    }
+    uint8_t prior=0;
+    for(int i=0;i<HOC_COUNT;i++) {
+        const HocFile *f=&hoc_files[i];
+        char full[512];path(full,f->live);
+        struct stat st;
+        if(stat(full,&st)==0) {
+            if(!S_ISREG(st.st_mode) || (enable?exists(f->original):!hoc_matches(f,f->live))) {
+                snprintf(err,len,"HOC conflict. Check changed files and /switch/openpak/system/hoc.");return false;
+            }
+            prior|=1<<i;
+        } else if(errno!=ENOENT)goto io_error;
+        if(enable) {
+            size_t n=0;
+            uint8_t *data=f->asset?read_file(f->asset,&n,true):NULL;
+            if(f->asset && (!data || !fingerprint(data,n,f->sha))) {
+                free(data);snprintf(err,len,"HOC assets missing or damaged. Reinstall Switch Patcher.");return false;
+            }
+            bool staged=write_file(f->stage,data?data:(const uint8_t *)"",n);
+            free(data);
+            if(!staged)goto io_error;
+            for(char *c=full+1;*c;c++)if(*c=='/') { *c=0;mkdir(full,0777);*c='/'; }
+        } else if(!erase(f->stage))goto io_error;
+    }
+    if(!replace_file(enable?HOC_ADD:HOC_DROP,&prior,1))goto io_error;
+    for(int i=HOC_COUNT-1;i>=0;i--) {
+        const HocFile *f=&hoc_files[i];
+        if((prior&(1<<i)) && !move(f->live,enable?f->original:f->stage))goto rollback;
+    }
+    if(enable)for(int i=0;i<HOC_COUNT;i++) {
+        const HocFile *f=&hoc_files[i];
+        if(!move(f->stage,f->live) || !hoc_matches(f,f->live))goto rollback;
+    }
+    return true;
+rollback:
+    snprintf(err,len,"HOC file change failed. Check SD card.");
+    return openpak_hoc_finish(false,err,len);
+io_error:
+    snprintf(err,len,"Cannot stage HOC files. Check SD space and permissions.");return false;
 }
 
 static bool managed_or_original(const char *p,const char *managed,const char *original,const char *absent) {

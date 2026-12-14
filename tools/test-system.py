@@ -394,6 +394,110 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert b.raw[:len(original)]==original
         print('PASS: store package = %s…, previous build = %s…, bad Loader/fusee refused, base untouched'
               %(STORE_SHA[:8],PREVIOUS_SHA[:8]))
+        # Run the same ordering as the three menu choices on an isolated SD.
+        hroot=tmp/'hoc-card'
+        hb=str(hroot).encode()
+        c.c_char_p.in_dll(api,'openpak_root').value=hb
+        hstate=hroot/'switch/openpak/system'
+        hstate.mkdir(parents=True)
+        (hstate/'source.bdf').write_bytes(source)
+        card=hroot/'atmosphere'
+        (card/'kips').mkdir(parents=True)
+        hpkg=card/'package3'
+        hboot=hroot/'bootloader/hekate_ipl.ini'
+        hboot.parent.mkdir()
+        hboot.write_bytes(boot_original)
+        profile=hroot/'config/sys-clk/config.ini'
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b'profile')
+        title=card/'contents/00FF0000636C6BFF'
+        title.mkdir(parents=True)
+        hloader=card/'kips/hoc.kip'
+        hclock=title/'exefs.nsp'
+        hflag=title/'flags/boot2.flag'
+        hdir=hstate/'hoc'
+        hcopy=hdir/'boot/hoc.kip'
+        herr=c.create_string_buffer(256)
+        for func in [api.openpak_hoc_begin,api.openpak_hoc_finish]:
+            func.restype=c.c_bool
+            func.argtypes=[c.c_bool,c.c_char_p,c.c_int]
+        for func in [api.openpak_hoc_active,api.openpak_hoc_accepted,api.openpak_hoc_recover]:
+            func.restype=c.c_bool
+            func.argtypes=[]
+        def begin(enable):
+            herr.value=b''
+            return api.openpak_hoc_begin(enable,herr,256)
+        def finish(success):
+            return api.openpak_hoc_finish(success,herr,256)
+        def mode(hoc,nintendo=False):
+            assert begin(hoc),herr.value
+            apply=api.openpak_system_remove if nintendo else api.openpak_system_install
+            assert finish(apply(herr,256)),herr.value
+            assert api.openpak_hoc_active()==hoc
+            assert profile.read_bytes()==b'profile'
+        hpkg.write_bytes(b'incompatible')
+        assert not begin(True) and not hdir.exists()
+        hpkg.write_bytes(original)
+        emu=c.c_bool.in_dll(api,'openpak_test_emummc')
+        emu.value=False
+        assert not begin(True) and b'emuMMC' in herr.value
+        emu.value=True
+        (card/'kips/other.kip').write_bytes(loader)
+        assert not begin(True) and not hdir.exists()
+        (card/'kips/other.kip').unlink()
+        hloader.write_bytes(b'original KIP')
+        hclock.write_bytes(b'prior clock')
+        hflag.parent.mkdir()
+        hflag.write_bytes(b'flag')
+        old={f:f.read_bytes() for f in (hloader,hclock,hflag)}
+        assert begin(False) and finish(True) and all(f.read_bytes()==v for f,v in old.items())
+        assert not api.openpak_hoc_accepted()
+        assert begin(True) and not finish(False)
+        assert all(f.read_bytes()==v for f,v in old.items()) and not hcopy.exists()
+        assert begin(True) and api.openpak_hoc_recover()
+        assert all(f.read_bytes()==v for f,v in old.items()) and not api.openpak_hoc_accepted()
+        hboot.write_bytes(boot_original+b'kip1=atmosphere/kips/hoc.kip\r\n')
+        assert begin(True) and not finish(api.openpak_system_install(herr,256))
+        assert all(f.read_bytes()==v for f,v in old.items())
+        hboot.write_bytes(boot_original)
+        mode(True)
+        assert api.openpak_hoc_accepted()
+        assert hcopy.read_bytes()==hloader.read_bytes()==(repo/'romfs/hoc/hoc.kip').read_bytes()
+        assert hclock.read_bytes()==(repo/'romfs/hoc/sys-clk-hoc.nsp').read_bytes()
+        assert hflag.read_bytes()==b''
+        for f,v in old.items():assert (hdir/(f.name+'.original')).read_bytes()==v
+        hline=b'kip1=switch/openpak/system/hoc/boot/*\r\n'
+        assert hboot.read_bytes()==boot_expected.replace(b'emummcforce',hline+b'emummcforce')
+        mode(True)
+        assert hboot.read_bytes().count(hline)==1
+        assert begin(False) and not finish(False) and api.openpak_hoc_active()
+        assert begin(False) and api.openpak_hoc_recover() and api.openpak_hoc_active()
+        hclock.write_bytes(b'edited')
+        assert not begin(False) and hclock.read_bytes()==b'edited' and hflag.exists()
+        hclock.write_bytes((repo/'romfs/hoc/sys-clk-hoc.nsp').read_bytes())
+        mode(False)
+        assert hboot.read_bytes()==boot_expected and not any(f.exists() for f in (*old,hcopy))
+        mode(True)
+        emu.value=False  # recovery remains available
+        mode(False,True)
+        emu.value=True
+        assert hboot.read_bytes()==boot_original and not any(f.exists() for f in (*old,hcopy))
+        assert api.openpak_hoc_accepted()
+        for f,v in old.items():assert (hdir/(f.name+'.original')).read_bytes()==v
+        mixed=(boot_original+b'[Stock]\nfss0=atmosphere/package3\nstock=1\n'
+               b'[Sys]\npkg3=atmosphere/package3\nemummc_force_disable=1\n')
+        hboot.write_bytes(mixed)
+        mode(True)
+        assert hboot.read_bytes().count(hline)==1 and hline in hboot.read_bytes().split(b'[Stock]')[0]
+        mode(False,True)
+        assert hboot.read_bytes()==mixed
+        bad=tmp/'bad-hoc/romfs/hoc'
+        bad.mkdir(parents=True)
+        (bad/'hoc.kip').write_bytes(b'damaged')
+        os.chdir(tmp/'bad-hoc')
+        try:assert not begin(True) and not hloader.exists()
+        finally:os.chdir(repo)
+        print('PASS: HOC assets, compatibility, conflicts, prior files, profiles, rollback, recovery and all three boot modes')
         for existing in [None,b'existing user overlay']:
             root=tmp/('absent' if existing is None else 'existing');state=root/'switch/openpak/system'
             state.mkdir(parents=True);(state/'source.bdf').write_bytes(source)

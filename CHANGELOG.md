@@ -3,6 +3,12 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.3.43
+
+- Add optional OpenPak + HOC on emuMMC with bundled Loader and sys-clk-hoc,
+  first-use confirmation, file backups and recovery. Hardware tests are pending.
+- Keep standard OpenPak and Nintendo as separate choices in the same patcher.
+
 ## v0.3.41 — 2026-12-14
 
 - hosts (`source/hosts.c`): back up pre-existing `/atmosphere/hosts/default.txt` and `emummc.txt` once to `.bak` and write clean OpenPak-only hosts files on enable, restoring `.bak` verbatim on Nintendo. Prevents pre-existing broad wildcards like `127.0.0.1 *nintendo.*` in HATS / 90DNS `emummc.txt` files from catching Pia NAT-check lookups (`nncs1`/`nncs2`) and breaking NAT Type and online matches.
