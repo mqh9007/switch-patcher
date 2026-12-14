@@ -18,6 +18,19 @@ OpenPak's Switch Patcher.
 - Installs the OpenPak CA into the console's certificate store and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 
+## Network Diagnostics
+
+Press **X** on the network list with OpenPak active. Compare the installed hosts files
+with the currently generated rules and check for additional Atmosphère overrides.
+**A** offers a hosts-only repair on supported setups. Confirm with **A** or cancel with
+**B**. Back up custom edits first. Repair preserves the original `.bak` files and
+replaces the active rules. Reboot after repair, then use **X** to retest.
+
+**Y** saves the patcher version and categorical results to
+`/switch/openpak/diagnostics.txt` without uploading anything. See the
+[player guide](https://docs.openpak.org/players/troubleshooting/#switch-nat-type-f)
+for interpreting the checks.
+
 ## Install
 
 A first install needs the boot zip from the release. Updates then come from the OpenPak eShop.

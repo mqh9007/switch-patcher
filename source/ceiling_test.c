@@ -103,7 +103,7 @@ static const char PROFILE[] =
     "\"overrides\":{\"nncs2-lp1.n.n.srv.nintendo.net\":\"203.0.113.9\",\"nat.example.com\":\"1.1.1.1\","
     "\"inject.nintendo.net\":\"1.2.3.4\\n5.6.7.8 x.com\"}},\"services\":[],\"recheck_after\":21600}";
 
-static char root[] = "/tmp/openpak_ceiling_test_XXXXXX";
+static char root[192];
 
 static void put(const char *rel, const char *text) {
     char path[320];
@@ -177,6 +177,7 @@ int main(void) {
     assert(!openpak_ceiling_verify(ENV_V4_BAD_FAMILY, strlen(ENV_V4_BAD_FAMILY), &c, err, sizeof(err)));
     assert(strstr(err, "malformed"));
 
+    assert(snprintf(root, sizeof(root), "%s/openpak_ceiling_test_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".") < (int)sizeof(root));
     assert(mkdtemp(root));
     openpak_root = root;
     char dir[320];

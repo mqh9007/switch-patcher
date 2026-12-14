@@ -611,3 +611,19 @@ bool openpak_installed_digest(char out[65]) {
     free(rec);
     return digest_of_block(out);
 }
+
+bool openpak_hosts_match(const char *ip) {
+    char extra[1][64], err[128];
+    if (collect_extra_hosts(extra, 1, false)) return false;
+    char *block = build_block(ip, err, sizeof(err));
+    if (!block) return false;
+    bool ok = true;
+    for (int i = 0; i < hosts_files_count && ok; i++) {
+        long len = 0;
+        char *text = slurp(hosts_path(i), &len);
+        ok = text && (size_t)len == strlen(block) && !memcmp(block, text, len);
+        free(text);
+    }
+    free(block);
+    return ok;
+}

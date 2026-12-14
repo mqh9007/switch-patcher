@@ -273,3 +273,21 @@ signed configuration once it contains more than 32 Switch redirects. The new pai
 accepts up to 120 entries within the existing 8 KiB rules file. Install the matching
 patcher, select **OpenPak** again, and restart before testing game connections.
 Use the same release for the boot ZIP and app. Keep a backup of your SD card.
+
+## Network Diagnostics verification
+
+On a test emuMMC, press **X** on the network list. With Nintendo selected, online
+diagnostics and repair are disabled. After enabling OpenPak, choose Later and
+check that the screen asks for a reboot. The reminder lasts for this app session.
+Reboot and check again. Confirm that a competing emuMMC hosts file is detected,
+**B** cancels repair without changes and confirmed repair keeps existing backups.
+Use **Y** and check the SD report before sharing. Only the version and fixed result
+labels belong there.
+
+The HTTPS checks request the public network profile and sign-in configuration.
+They do not authenticate a user. DNS checks compare the first IPv4 answer for
+each lp1 NAT name. UDP tests independently contact the two built-in OpenPak
+responders, even on a custom network. Type 1 probes reuse a single socket across
+10025 and 10125. Compare an unrestricted connection with one that filters a test
+port. Changing mappings suggest a possible obstacle to peer traffic. Neither a
+stable mapping nor successful replies demonstrate inbound reachability or gameplay.

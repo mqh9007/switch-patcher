@@ -44,3 +44,6 @@ bool openpak_glob(const char *pattern, const char *string);  // dns_mitm's wildc
 bool openpak_enabled(void);                 // is our block present in any hosts file?
 bool openpak_enable(const char *ip, char *err, int errlen);
 bool openpak_disable(char *err, int errlen);
+
+// Compare both files with the actual generated rules, including profile-specific overrides.
+bool openpak_hosts_match(const char *ip);

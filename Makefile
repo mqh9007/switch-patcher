@@ -46,7 +46,7 @@ export TOPDIR   := $(CURDIR)
 export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 # The *_test.c files are host-side checks and never go into the program.
-TEST_SKIP := hosts_test.c ceiling_test.c system_test.c installtrust_test.c report_test.c ksp_test.c nssettings_test.c
+TEST_SKIP := diagnostics_test.c hosts_test.c ceiling_test.c system_test.c installtrust_test.c report_test.c ksp_test.c nssettings_test.c
 CFILES   := $(filter-out $(TEST_SKIP),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
 export OFILES := $(CFILES:.c=.o)
 export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
@@ -83,6 +83,7 @@ nsp:
 # The test binaries go to $TMPDIR when it is set (CI and the workspace point it off the /tmp RAM disk).
 TESTBIN ?= $(or $(TMPDIR),/tmp)
 test:
+	@cc -Wall -Wextra -Werror -o $(TESTBIN)/openpak_diag_test source/diagnostics_test.c && $(TESTBIN)/openpak_diag_test
 	@cc -DOPENPAK_HOST_TEST -o $(TESTBIN)/openpak_hosts_test source/hosts.c source/policy.c source/ceiling.c source/ed25519.c \
 		source/ca.c source/hosts_test.c $(shell pkg-config --cflags --libs json-c) -lcrypto && $(TESTBIN)/openpak_hosts_test
 	@cc -DOPENPAK_HOST_TEST -Wall -Wextra -o $(TESTBIN)/openpak_ceiling_test source/hosts.c source/policy.c source/ceiling.c \

@@ -10,6 +10,7 @@
 //
 // Written from scratch against libnx: no code from any other homebrew.
 #include "gfx.h"
+#include "diagnostics.h"
 #include "ca.h"
 #include "system.h"
 #include "hosts.h"
@@ -29,7 +30,7 @@
 #define CONFIG_DIR  "/switch/openpak"
 #define CONFIG_PATH CONFIG_DIR "/server.txt"
 // OpenPak's server, baked in: the point of this tool is that nobody has to look an address
-// up. Override at build time with -DOPENPAK_SERVER=\"1.2.3.4\", or on the console with X.
+// up. Override at build time with -DOPENPAK_SERVER=\"1.2.3.4\".
 #ifndef OPENPAK_SERVER
 #define OPENPAK_SERVER "145.241.199.19"
 #endif
@@ -152,6 +153,37 @@ static char ksp_note[160];
 // Why the hosts updater (openpak-fetchd) was not installed or not fully removed; "" when it went through.
 static char fetchd_note[160];
 
+static void render_diagnostics(const diagnostics *d, bool repairable, bool confirm, const char *note) {
+    gfx_begin();
+    gfx_clear(PAPER);
+    draw_mark(72, 43, 56);
+    txt_draw(146, 50, PX_TITLE, TXT_LEFT, STRONG, "Network Diagnostics");
+    txt_draw(1208, 63, PX_LABEL, TXT_RIGHT, MUTED, "Switch Patcher %s", OPENPAK_VERSION);
+    gfx_rounded(72, 124, 1136, 368, 18, RAISED);
+    for (int i = 0; i < DIAG_ROWS; i++) {
+        int y = 138 + 44*i;
+        txt_draw(98, y, PX_BODY, TXT_LEFT, INK, "%s", diag_labels[i]);
+        txt_draw(1182, y, PX_BODY, TXT_RIGHT, STRONG, "%s", diag_value(d,i));
+        if (i) gfx_rect(98, y-10, 1084, 1, LINE);
+    }
+    txt_draw(72, 514, PX_BODY, TXT_LEFT, confirm ? WARN : INK, "%s",
+             confirm ? "Replace managed hosts rules and set competing files aside? Reboot afterwards." : diag_advice(d));
+    txt_draw(72, 554, PX_LABEL, TXT_LEFT, MUTED, "%s", confirm ? "Existing .bak backups are kept. Save any newer custom edits first." :
+             *note ? note : "Tests reachability only. No account login, NAT grade or match guarantee.");
+    gfx_rect(72, 604, 1136, 1, LINE);
+    int x = 72;
+    if (confirm) {
+        x += draw_hint(x, 628, "A", "Confirm repair");
+        draw_hint(x, 628, "B", "Cancel");
+    } else {
+        x += draw_hint(x, 628, "B", "Back");
+        x += draw_hint(x, 628, "X", "Retest");
+        x += draw_hint(x, 628, "Y", "Save report");
+        if (repairable) draw_hint(x, 628, "A", "Repair network configuration");
+    }
+    gfx_end();
+}
+
 static void render(const char *ip, bool on, int sel, const char *status, bool confirming, bool asking) {
     const int margin = 72;
     const int card_w = GFX_W - margin * 2;
@@ -249,7 +281,8 @@ static void render(const char *ip, bool on, int sel, const char *status, bool co
         draw_hint(x, 628, "B", "Later");
     } else {
         x += draw_hint(x, 628, "A", "Select");
-        draw_hint(x, 628, "B", "Exit");
+        x += draw_hint(x, 628, "B", "Exit");
+        draw_hint(x, 628, "X", "Network Diagnostics");
     }
 
     gfx_end();
@@ -301,11 +334,58 @@ int main(void) {
     bool asking = openpak_report_offer(status, sizeof(status), "OpenPak saved a problem report last time.");
     if (!status[0] && redirects_changed(ip)) snprintf(status, sizeof(status), "%s", REDIRECTS_CHANGED);
 
+    bool testing = false, repair = false, pending = false;
+    diagnostics result = {0};
+    char note[128] = "";
     while (appletMainLoop()) {
         padUpdate(&pad);
         u64 down = padGetButtonsDown(&pad);
         char err[128] = "";
 
+        if (testing) {
+            bool can_repair = on && assets_ready && supported && !pending;
+            if (down & (HidNpadButton_B | HidNpadButton_Plus)) {
+                if (repair) repair = false;
+                else testing = false;
+            } else if (repair) {
+                if (down & HidNpadButton_A) {
+                    repair = false;
+                    if (can_repair && openpak_enable(ip, err, sizeof(err)) && openpak_hosts_match(ip)) {
+                        pending = confirm_reboot = true;
+                        testing = false;
+                        snprintf(status, sizeof(status), "Network rules repaired. Reboot to apply?");
+                    } else {
+                        result.hosts_ok = false;
+                        snprintf(note, sizeof(note), "Repair incomplete. Check SD card and backups before rebooting.");
+                    }
+                }
+            } else if ((down & HidNpadButton_A) && can_repair) {
+                repair = true;
+            } else if (down & HidNpadButton_Y) {
+                char report[768];
+                diag_report(&result, report, sizeof(report));
+                mkdir(CONFIG_DIR, 0777);
+                bool saved = openpak_write_file_atomic(CONFIG_DIR "/diagnostics.txt", report, strlen(report), err, sizeof(err));
+                snprintf(note, sizeof(note), "%s", saved ? "Saved /switch/openpak/diagnostics.txt on SD. Nothing uploaded." : "Save failed. Check SD card space.");
+            }
+            if (testing && (repair || !(down & HidNpadButton_X))) {
+                render_diagnostics(&result, can_repair, repair, note);
+                continue;
+            }
+            if (!testing) {
+                render(ip, on, sel, status, confirm_reboot, asking);
+                continue;
+            }
+        }
+        if (!asking && !confirm_reboot && (down & HidNpadButton_X)) {
+            testing = true;
+            note[0] = 0;
+            render(ip, on, sel, "Testing network and UDP connectivity...", false, false);
+            result = (diagnostics){.enabled = on, .hosts_ok = on && openpak_hosts_match(ip), .reboot = pending};
+            diag_run(&result);
+            render_diagnostics(&result, on && assets_ready && supported && !pending, false, note);
+            continue;
+        }
         if (asking) {
             if (down & (HidNpadButton_A | HidNpadButton_X)) {
                 if (down & HidNpadButton_X) openpak_report_set_consent(REPORT_ALWAYS);
@@ -381,7 +461,7 @@ int main(void) {
                                                : openpak_disable(err, sizeof(err));
             if (applied) {
                 on = want_openpak;
-                confirm_reboot = true;
+                pending = confirm_reboot = true;
                 snprintf(status, sizeof(status), again ? "%s setup updated. Reboot to apply?"
                                                        : "%s selected. Reboot to apply?",
                          want_openpak ? "OpenPak" : "Nintendo");

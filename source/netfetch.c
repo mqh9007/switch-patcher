@@ -69,6 +69,19 @@ static void logline(FILE *log, const char *fmt, ...) {
     fputc('\n', log);
 }
 
+bool openpak_connected(void) {
+    bool online = false;
+    if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
+        NifmInternetConnectionType type;
+        u32 strength = 0;
+        NifmInternetConnectionStatus st;
+        online = R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &st)) &&
+                 st == NifmInternetConnectionStatus_Connected;
+        nifmExit();
+    }
+    return online;
+}
+
 void openpak_network_refresh(char *note, int notelen) {
     note[0] = '\0';
     openpak_policy_set_fresh(false);
@@ -79,16 +92,7 @@ void openpak_network_refresh(char *note, int notelen) {
     FILE *log = fopen(path, "wb");            // this launch's reasons, once each
 
     // Not connected: say so at once rather than waiting out two timeouts.
-    bool online = false;
-    if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
-        NifmInternetConnectionType type;
-        u32 strength = 0;
-        NifmInternetConnectionStatus st;
-        online = R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &st)) &&
-                 st == NifmInternetConnectionStatus_Connected;
-        nifmExit();
-    }
-    if (!online || R_FAILED(socketInitializeDefault())) {
+    if (!openpak_connected() || R_FAILED(socketInitializeDefault())) {
         snprintf(note, notelen, "Offline: using the saved OpenPak network rules.");
         logline(log, "no network: nothing fetched");
         if (log) fclose(log);

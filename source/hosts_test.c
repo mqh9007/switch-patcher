@@ -19,7 +19,8 @@ static char *read_all(const char *p) {
 }
 
 int main(void) {
-    char root[] = "/tmp/openpak_test_XXXXXX";
+    char root[192];
+    assert(snprintf(root, sizeof(root), "%s/openpak_test_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".") < (int)sizeof(root));
     assert(mkdtemp(root));
     char dir[256], file[256], bak[280], emu[256], emubak[280], err[128];
     snprintf(dir, sizeof(dir), "%s/atmosphere", root);   mkdir(dir, 0755);
@@ -49,6 +50,14 @@ int main(void) {
     assert(!openpak_enabled());
     assert(openpak_enable("10.0.0.7", err, sizeof(err)));
     assert(openpak_enabled());
+    assert(openpak_hosts_match("10.0.0.7"));
+    assert(!openpak_hosts_match("10.0.0.8"));
+    f = fopen(emu, "ab");
+    fputs(hats, f);
+    fclose(f);
+    assert(!openpak_hosts_match("10.0.0.7"));
+    assert(openpak_enable("10.0.0.7", err, sizeof(err)));
+    assert(openpak_hosts_match("10.0.0.7"));
 
     char *after = read_all(file);
     // "*.nintendo.net" would make dns_mitm answer Pia's NAT-check lookups (instant 2618-0006):
@@ -155,6 +164,9 @@ int main(void) {
         assert(strcmp(read_all(sysbak), "127.0.0.1 *nintendo.*\n") == 0);
         assert(strcmp(read_all(idbak), "127.0.0.1 *nintendo.*\n127.0.0.1 *nintendowifi.net\n") == 0);
 
+        assert(openpak_hosts_match("10.0.0.7"));
+        f = fopen(idf, "wb"); fputs("127.0.0.1 *nintendo.*\n", f); fclose(f);
+        assert(!openpak_hosts_match("10.0.0.7"));
         // Re-apply keeps the parked backups intact.
         assert(openpak_enable("10.0.0.8", err, sizeof(err)));
         assert(read_all(sysf) == NULL && read_all(idf) == NULL);

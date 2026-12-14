@@ -56,9 +56,10 @@ int main(void) {
     free(body);
 
     // Queue: created on demand, oldest first, capped, readable, droppable.
-    char root[] = "/tmp/openpak_report_XXXXXX";
+    char root[192];
+    assert(snprintf(root, sizeof(root), "%s/openpak_report_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".") < (int)sizeof(root));
     assert(mkdtemp(root));
-    char dir[128];
+    char dir[256];
     snprintf(dir, sizeof(dir), "%s/switch/openpak/reports", root);
     char names[32][32];
     assert(report_queue_list(dir, names, 32) == 0);
@@ -77,7 +78,7 @@ int main(void) {
     free(last);
     report_queue_drop(dir, names[0]);
     assert(report_queue_list(dir, names, 32) == REPORT_QUEUE_MAX - 1);
-    char stray[160];                                            // other files are not reports
+    char stray[320];                                            // other files are not reports
     snprintf(stray, sizeof(stray), "%s/notes.txt", dir);
     fclose(fopen(stray, "wb"));
     assert(report_queue_list(dir, names, 32) == REPORT_QUEUE_MAX - 1);
@@ -89,7 +90,7 @@ int main(void) {
     assert(report_consent_parse("alwaysx") == REPORT_ASK);
     assert(report_consent_parse("") == REPORT_ASK);
     assert(report_consent_parse(NULL) == REPORT_ASK);
-    char path[160];
+    char path[256];
     snprintf(path, sizeof(path), "%s/switch/openpak/reports.txt", root);
     assert(report_consent_load(path) == REPORT_ASK);
     assert(report_consent_save(path, REPORT_NEVER) && report_consent_load(path) == REPORT_NEVER);
