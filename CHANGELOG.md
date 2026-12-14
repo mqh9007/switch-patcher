@@ -3,6 +3,11 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.3.41 — 2026-12-14
+
+- hosts (`source/hosts.c`): back up pre-existing `/atmosphere/hosts/default.txt` and `emummc.txt` once to `.bak` and write clean OpenPak-only hosts files on enable, restoring `.bak` verbatim on Nintendo. Prevents pre-existing broad wildcards like `127.0.0.1 *nintendo.*` in HATS / 90DNS `emummc.txt` files from catching Pia NAT-check lookups (`nncs1`/`nncs2`) and breaking NAT Type and online matches.
+- hosts: strip legacy in-place OpenPak blocks and `#openpak-off# ` markers before creating `.bak` when upgrading from v0.3.40 or earlier, park any pre-existing `sysmmc.txt` or `emummc_*.txt` to `.bak` while OpenPak is active (restoring on Nintendo), create `/atmosphere/hosts` if absent, and validate the `0x8000`-byte limit before modifying any file.
+
 ## v0.3.40 — 2026-12-13 (firmware 23.6.0 / Atmosphère 1.12.3)
 
 - Complete firmware **23.6.0** support on Atmosphère **1.12.3** (`5a18bc2f0`), retaining full compatibility with **22.5.0, 23.0.0, 23.0.1 and 23.5.0** (upgrade hekate to 6.5.6 for 23.6.0; both 1.12.2 boot package variants are recognised for replacement):

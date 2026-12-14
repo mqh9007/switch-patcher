@@ -21,15 +21,29 @@ static char *read_all(const char *p) {
 int main(void) {
     char root[] = "/tmp/openpak_test_XXXXXX";
     assert(mkdtemp(root));
-    char dir[256], file[256], err[128];
+    char dir[256], file[256], bak[280], emu[256], emubak[280], err[128];
     snprintf(dir, sizeof(dir), "%s/atmosphere", root);   mkdir(dir, 0755);
     snprintf(dir, sizeof(dir), "%s/atmosphere/hosts", root); mkdir(dir, 0755);
     snprintf(file, sizeof(file), "%s/atmosphere/hosts/default.txt", root);
+    snprintf(bak, sizeof(bak), "%s.bak", file);
+    snprintf(emu, sizeof(emu), "%s/atmosphere/hosts/emummc.txt", root);
+    snprintf(emubak, sizeof(emubak), "%s.bak", emu);
     openpak_root = root;
 
-    // A hosts file the user already had must survive enable and disable.
+    // A hosts file the user already had is backed up to .bak and replaced with a clean
+    // OpenPak file while active, then restored verbatim on disable.
     FILE *f = fopen(file, "wb");
     fputs("192.168.1.50 example.invalid\n", f);
+    fclose(f);
+    // Standard HATS / NH Switch Guide emummc.txt with broad *nintendo.* wildcard.
+    const char *hats =
+        "# Block Nintendo Servers\n"
+        "127.0.0.1 *nintendo.*\n"
+        "127.0.0.1 *nintendowifi.net\n"
+        "127.0.0.1 *nintendo-europe.com\n"
+        "127.0.0.1 *nintendoswitch.*\n";
+    f = fopen(emu, "wb");
+    fputs(hats, f);
     fclose(f);
 
     assert(!openpak_enabled());
@@ -54,64 +68,104 @@ int main(void) {
     }
     assert(openpak_glob("*.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));   // the matcher itself
     assert(!openpak_glob("*.s.n.srv.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));
-    assert(strstr(after, "192.168.1.50 example.invalid"));     // pre-existing line kept
+    assert(!strstr(after, "192.168.1.50 example.invalid"));    // parked in default.txt.bak
     assert(strstr(after, "10.0.0.7 *.nintendo.com"));          // our entries written
     assert(strstr(after, "10.0.0.7 nintendo.net"));            // the apex too
     assert(strstr(after, OPENPAK_BEGIN) && strstr(after, OPENPAK_END));
+    assert(strcmp(read_all(bak), "192.168.1.50 example.invalid\n") == 0);
 
-    // Enabling twice must replace the block, not stack two copies.
+    // emummc.txt must have ONLY the clean OpenPak block (no leftover 127.0.0.1 *nintendo.*),
+    // with the original HATS file safely preserved in emummc.txt.bak.
+    after = read_all(emu);
+    assert(!strstr(after, "*nintendo.*") && !strstr(after, "127.0.0.1"));
+    assert(strstr(after, "10.0.0.7 *.s.n.srv.nintendo.net"));
+    assert(strcmp(read_all(emubak), hats) == 0);
+
+    // Enabling twice must replace the block and keep the original .bak untouched.
     assert(openpak_enable("10.0.0.8", err, sizeof(err)));
     after = read_all(file);
     const char *first = strstr(after, OPENPAK_BEGIN);
     assert(first && !strstr(first + 1, OPENPAK_BEGIN));
     assert(strstr(after, "10.0.0.8 *.nintendo.com") && !strstr(after, "10.0.0.7 "));
+    assert(strcmp(read_all(bak), "192.168.1.50 example.invalid\n") == 0);
+    assert(strcmp(read_all(emubak), hats) == 0);
 
     assert(openpak_disable(err, sizeof(err)));
     assert(!openpak_enabled());
+    assert(read_all(bak) == NULL && read_all(emubak) == NULL);
     after = read_all(file);
-    assert(strstr(after, "192.168.1.50 example.invalid"));     // console back to how it was
-    assert(!strstr(after, "nintendo.com"));
+    assert(strcmp(after, "192.168.1.50 example.invalid\n") == 0);   // console back to how it was
+    assert(strcmp(read_all(emu), hats) == 0);                       // HATS emummc.txt restored verbatim
 
-    // Someone else's redirect for the same names must not survive either choice: otherwise
-    // "Nintendo" would still send the console to whatever that other tool points at.
-    f = fopen(file, "wb");
-    fputs("192.168.1.50 example.invalid\n"
-          "10.9.9.9 accounts.nintendo.com\n"
-          "10.9.9.9 fro-3.hac.lp1.penne.srv.nintendo.net\n", f);
-    fclose(f);
+    // Upgrading from an earlier patcher install (v0.3.40 or older) that edited emummc.txt in place:
+    // re-applying strips the legacy block and #openpak-off# markers before saving .bak, and writes
+    // a clean OpenPak file.
+    {
+        const char *legacy =
+            "# Block Nintendo Servers\n"
+            "127.0.0.1 *nintendo.*\n"
+            OPENPAK_DISABLED "95.216.149.205 *ctest.cdn.nintendo.net\n"
+            OPENPAK_BEGIN "\n10.0.0.1 *.nintendo.com\n" OPENPAK_END "\n";
+        f = fopen(emu, "wb"); fputs(legacy, f); fclose(f);
+        remove(file);
+        assert(openpak_enable("10.0.0.7", err, sizeof(err)));
+        after = read_all(emu);
+        assert(!strstr(after, "*nintendo.*") && !strstr(after, OPENPAK_DISABLED));
+        assert(strstr(after, "10.0.0.7 *.nintendo.com"));
+        const char *saved = read_all(emubak);
+        assert(saved && !strstr(saved, OPENPAK_BEGIN) && !strstr(saved, OPENPAK_DISABLED));
+        assert(strstr(saved, "127.0.0.1 *nintendo.*\n95.216.149.205 *ctest.cdn.nintendo.net\n"));
+        assert(read_all(bak) == NULL);                         // default.txt did not exist before
+        assert(openpak_disable(err, sizeof(err)));
+        assert(read_all(file) == NULL);
+        assert(strcmp(read_all(emu),
+                      "# Block Nintendo Servers\n127.0.0.1 *nintendo.*\n"
+                      "95.216.149.205 *ctest.cdn.nintendo.net\n") == 0);
+    }
 
-    assert(openpak_enable("10.0.0.7", err, sizeof(err)));
-    after = read_all(file);
-    assert(strstr(after, OPENPAK_DISABLED "10.9.9.9 accounts.nintendo.com"));   // exact name
-    assert(strstr(after, OPENPAK_DISABLED "10.9.9.9 fro-3.hac"));               // wildcard match
-    assert(strstr(after, "192.168.1.50 example.invalid"));                      // unrelated line kept
-    assert(strstr(after, "10.0.0.7 *.nintendo.com"));
+    // Direct disable on a legacy in-place file (no .bak) still strips our block and restores lines.
+    {
+        const char *legacy =
+            "192.168.1.50 example.invalid\n"
+            OPENPAK_DISABLED "10.9.9.9 accounts.nintendo.com\n"
+            OPENPAK_BEGIN "\n10.0.0.7 *.nintendo.com\n" OPENPAK_END "\n";
+        f = fopen(file, "wb"); fputs(legacy, f); fclose(f);
+        remove(emu);
+        assert(openpak_disable(err, sizeof(err)));
+        after = read_all(file);
+        assert(!strstr(after, OPENPAK_DISABLED) && !strstr(after, OPENPAK_BEGIN));
+        assert(strstr(after, "10.9.9.9 accounts.nintendo.com"));
+        assert(strstr(after, "192.168.1.50 example.invalid"));
+    }
 
-    // Going back to Nintendo reverts everything we did: our block gone, their lines live again.
-    assert(openpak_disable(err, sizeof(err)));
-    after = read_all(file);
-    assert(!strstr(after, OPENPAK_DISABLED));                                   // no trace of us
-    assert(!strstr(after, OPENPAK_BEGIN));
-    assert(strstr(after, "10.9.9.9 accounts.nintendo.com"));                    // restored verbatim
-    assert(strstr(after, "10.9.9.9 fro-3.hac.lp1.penne.srv.nintendo.net"));
-    assert(strstr(after, "192.168.1.50 example.invalid"));
+    // Atmosphere checks emummc_<id>.txt before emummc.txt and sysmmc.txt before default.txt:
+    // any pre-existing ones are parked in .bak while OpenPak is active and restored on disable.
+    {
+        char sysf[256], sysbak[280], idf[256], idbak[280];
+        snprintf(sysf, sizeof(sysf), "%s/atmosphere/hosts/sysmmc.txt", root);
+        snprintf(sysbak, sizeof(sysbak), "%s.bak", sysf);
+        snprintf(idf, sizeof(idf), "%s/atmosphere/hosts/emummc_0000.txt", root);
+        snprintf(idbak, sizeof(idbak), "%s.bak", idf);
+        f = fopen(sysf, "wb"); fputs("127.0.0.1 *nintendo.*\n", f); fclose(f);
+        f = fopen(idf, "wb"); fputs("127.0.0.1 *nintendo.*\n127.0.0.1 *nintendowifi.net\n", f); fclose(f);
+        remove(file); remove(emu);
 
-    f = fopen(file, "wb");
-    fputs("10.9.9.9 lavender-switch-auth3.prod.demonware.net\n", f);
-    fclose(f);
+        assert(openpak_enable("10.0.0.7", err, sizeof(err)));
+        assert(read_all(sysf) == NULL && read_all(idf) == NULL);
+        assert(strcmp(read_all(sysbak), "127.0.0.1 *nintendo.*\n") == 0);
+        assert(strcmp(read_all(idbak), "127.0.0.1 *nintendo.*\n127.0.0.1 *nintendowifi.net\n") == 0);
 
-    assert(openpak_enable("10.0.0.7", err, sizeof(err)));
-    after = read_all(file);
-    // Third parties are claimed families now: the console reaches OpenPak for them too,
-    // and someone else's redirect for one of their names is set aside like any other.
-    assert(strstr(after, "10.0.0.7 *.demonware.net"));
-    assert(strstr(after, "10.0.0.7 *.epicgames.dev"));
-    assert(strstr(after, OPENPAK_DISABLED "10.9.9.9 lavender-switch-auth3.prod.demonware.net"));
+        // Re-apply keeps the parked backups intact.
+        assert(openpak_enable("10.0.0.8", err, sizeof(err)));
+        assert(read_all(sysf) == NULL && read_all(idf) == NULL);
+        assert(strcmp(read_all(idbak), "127.0.0.1 *nintendo.*\n127.0.0.1 *nintendowifi.net\n") == 0);
 
-    assert(openpak_disable(err, sizeof(err)));
-    after = read_all(file);
-    assert(strstr(after, "10.9.9.9 lavender-switch-auth3"));    // restored verbatim on Nintendo
-    assert(!strstr(after, OPENPAK_DISABLED));
+        assert(openpak_disable(err, sizeof(err)));
+        assert(read_all(sysbak) == NULL && read_all(idbak) == NULL);
+        assert(strcmp(read_all(sysf), "127.0.0.1 *nintendo.*\n") == 0);
+        assert(strcmp(read_all(idf), "127.0.0.1 *nintendo.*\n127.0.0.1 *nintendowifi.net\n") == 0);
+        remove(sysf); remove(idf);
+    }
 
     // A bundle on the SD card replaces the compiled list outright. This is the whole
     // point: adding a forwarder becomes a server deploy, not a new NRO on every SD card.
@@ -202,6 +256,7 @@ int main(void) {
             after = read_all(file);
             assert(!strstr(after, OPENPAK_BEGIN));                          // nothing written
             assert(strstr(after, "192.168.1.50 example.invalid"));
+            assert(read_all(bak) == NULL);                                  // no backup created on refusal
         }
 
         // A bundle that is simply absent is the ordinary state, not a problem to report.
@@ -211,13 +266,17 @@ int main(void) {
         assert(openpak_policy_problem()[0] == '\0');
     }
 
-    // A console that had no hosts file before gets none back afterwards.
+    // A console that had no hosts directory or hosts files before gets /atmosphere/hosts created
+    // on enable and neither file left behind on disable.
     remove(file);
-    remove(file);
+    remove(emu);
+    snprintf(dir, sizeof(dir), "%s/atmosphere/hosts", root);
+    assert(remove(dir) == 0);
     assert(openpak_enable("10.0.0.7", err, sizeof(err)));
-    assert(read_all(file) != NULL);
+    assert(read_all(file) != NULL && read_all(emu) != NULL);
+    assert(read_all(bak) == NULL && read_all(emubak) == NULL);
     assert(openpak_disable(err, sizeof(err)));
-    assert(read_all(file) == NULL);
+    assert(read_all(file) == NULL && read_all(emu) == NULL);
 
     // The browser keeps its own CA bundle; installing and removing it must be as reversible
     // as the host rules, and must clear the stale romfs layout cache both ways.

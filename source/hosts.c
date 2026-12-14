@@ -1,9 +1,12 @@
 #include "hosts.h"
 #include "ceiling.h"
 #include "policy.h"
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 // Where a fetched bundle is cached, and where the one this NRO shipped with lives.
 #define CACHE_POLICY "/switch/openpak/policy.json"
@@ -256,66 +259,8 @@ static openpak_rule *effective_rules(const openpak_policy *p, int *count) {
     return out;
 }
 
-// True when a hosts line redirects one of the names we care about. Wildcards match by their
-// suffix, the same way dns_mitm reads them.
-static bool line_targets_ours(const char *line) {
-    while (*line == ' ' || *line == '\t') line++;
-    if (*line == '#' || *line == '\0' || *line == '\r' || *line == '\n') return false;
-    const char *host = line;
-    while (*host && *host != ' ' && *host != '\t') host++;     // skip the address
-    while (*host == ' ' || *host == '\t') host++;
-    if (!*host) return false;
-
-    const openpak_policy *p = openpak_active_policy();
-    for (int i = 0; i < p->count; i++) {
-        // Only names we actually serve. Commenting out someone else's redirect for a host we
-        // deliberately leave alone would take their working setup down and give nothing back.
-        const char *pat = p->rules[i].host;
-        if (pat[0] == '*') {
-            const char *suffix = pat + 1;                       // ".example.com"
-            size_t hl = strcspn(host, " \t\r\n"), sl = strlen(suffix);
-            if (hl >= sl && strncmp(host + hl - sl, suffix, sl) == 0) return true;
-        } else if (strncmp(host, pat, strlen(pat)) == 0) {
-            char after = host[strlen(pat)];
-            if (after == '\0' || after == ' ' || after == '\t' || after == '\r' || after == '\n') return true;
-        }
-    }
-    return false;
-}
-
-// Comments out anyone else's redirect for our hostnames, so choosing a network actually
-// decides where the console goes: removing our block alone would leave another tool's rules
-// in force. ponytail: commented, not deleted — the line stays visible and reversible, and we
-// never pin Nintendo's own IPs, which rotate.
-static char *neutralize_conflicts(const char *text) {
-    size_t cap = strlen(text) * 2 + 64;
-    char *out = malloc(cap);
-    if (!out) return NULL;
-    size_t n = 0;
-    out[0] = '\0';                 // an empty hosts file must come back empty, not uninitialised
-    const char *p = text;
-    while (*p) {
-        const char *eol = strchr(p, '\n');
-        size_t len = eol ? (size_t)(eol - p + 1) : strlen(p);
-        char line[512];
-        size_t copy = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
-        memcpy(line, p, copy);
-        line[copy] = '\0';
-
-        if (line_targets_ours(line)) {
-            n += (size_t)snprintf(out + n, cap - n, "%s%s", OPENPAK_DISABLED, line);
-        } else {
-            memcpy(out + n, p, len);
-            n += len;
-        }
-        out[n] = '\0';
-        p += len;
-    }
-    return out;
-}
-
-// Puts back every line we commented out, so choosing Nintendo leaves the file as it was
-// before this tool ever ran — including another tool's redirects.
+// Restores any lines commented out by earlier patcher versions, so both Nintendo recovery
+// and upgrading an existing install to the .bak layout preserve the true pre-OpenPak file.
 static char *restore_conflicts(const char *text) {
     size_t cap = strlen(text) + 1;
     char *out = malloc(cap);
@@ -364,20 +309,149 @@ static char *strip_block(const char *text) {
     return out;
 }
 
+static char ascii_lower(char c) {
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+}
+
+static bool ci_eq(const char *a, const char *b) {
+    for (; *a && *b; a++, b++)
+        if (ascii_lower(*a) != ascii_lower(*b)) return false;
+    return *a == *b;
+}
+
+static bool ci_prefix(const char *s, const char *pre) {
+    for (; *pre; s++, pre++)
+        if (ascii_lower(*s) != ascii_lower(*pre)) return false;
+    return true;
+}
+
+static bool ci_suffix(const char *s, const char *suf) {
+    size_t sl = strlen(s), sufl = strlen(suf);
+    if (sl < sufl) return false;
+    return ci_eq(s + sl - sufl, suf);
+}
+
+// Atmosphere's dns_mitm checks emummc_<id>.txt before emummc.txt and sysmmc.txt before
+// default.txt. Any pre-existing file with one of those names is parked in <name>.bak while
+// OpenPak is active so dns_mitm loads our clean emummc.txt / default.txt instead.
+static bool is_extra_hosts_name(const char *name, bool backup) {
+    const char *sys = backup ? "sysmmc.txt.bak" : "sysmmc.txt";
+    const char *suf = backup ? ".txt.bak" : ".txt";
+    if (ci_eq(name, sys)) return true;
+    size_t nl = strlen(name), sufl = strlen(suf);
+    return ci_prefix(name, "emummc_") && ci_suffix(name, suf) && nl > 7 + sufl;
+}
+
+static int collect_extra_hosts(char names[][64], int max, bool backup) {
+    char dir[320];
+    snprintf(dir, sizeof(dir), "%s/atmosphere/hosts", openpak_root);
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int n = 0;
+    for (struct dirent *e; n < max && (e = readdir(d));) {
+        if (strlen(e->d_name) >= 64) continue;
+        if (is_extra_hosts_name(e->d_name, backup))
+            snprintf(names[n++], 64, "%.63s", e->d_name);
+    }
+    closedir(d);
+    return n;
+}
+
+static void ensure_hosts_dir(void) {
+    char dir[320];
+    snprintf(dir, sizeof(dir), "%s/atmosphere", openpak_root);
+    mkdir(dir, 0777);
+    snprintf(dir, sizeof(dir), "%s/atmosphere/hosts", openpak_root);
+    mkdir(dir, 0777);
+}
+
+static bool file_exists(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+static bool remove_file(const char *path) {
+    if (remove(path) == 0 || errno == ENOENT) return true;
+    chmod(path, 0666);
+    return remove(path) == 0 || errno == ENOENT;
+}
+
 // ponytail: write to a temp file and rename, so a crash mid-write cannot leave the
 // console with a half-written hosts file and no way back to Nintendo.
 static bool write_atomic(const char *path, const char *content, char *err, int errlen) {
-    char tmp[256];
+    char tmp[384];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) { snprintf(err, errlen, "cannot write %s", tmp); return false; }
     size_t len = strlen(content);
-    bool ok = fwrite(content, 1, len, f) == len;
+    bool ok = fwrite(content, 1, len, f) == len && fflush(f) == 0;
     fclose(f);
-    if (!ok) { remove(tmp); snprintf(err, errlen, "short write on %s", tmp); return false; }
-    remove(path);
+    if (!ok) { remove_file(tmp); snprintf(err, errlen, "short write on %s", tmp); return false; }
+    remove_file(path);
     if (rename(tmp, path) != 0) { snprintf(err, errlen, "cannot replace %s", path); return false; }
     return true;
+}
+
+// Saves the console's pre-OpenPak hosts file once as <path>.bak so selecting Nintendo
+// restores it verbatim. Existing .bak files are never overwritten on re-apply. If the
+// file already carries a legacy OpenPak block (v0.3.40 or earlier), that block is stripped
+// and any #openpak-off# lines are restored before saving.
+static bool backup_original_once(const char *path, char *err, int errlen) {
+    char bak[384];
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    if (file_exists(bak)) return true;
+    long len = 0;
+    char *text = slurp(path, &len);
+    if (!text) return true;
+    char *stripped = strip_block(text);
+    free(text);
+    if (!stripped) { snprintf(err, errlen, "out of memory"); return false; }
+    char *orig = restore_conflicts(stripped);
+    free(stripped);
+    if (!orig) { snprintf(err, errlen, "out of memory"); return false; }
+    bool ok = true;
+    if (!only_whitespace(orig))
+        ok = write_atomic(bak, orig, err, errlen);
+    free(orig);
+    return ok;
+}
+
+static bool restore_backup(const char *path, const char *bak, char *err, int errlen) {
+    long len = 0;
+    char *text = slurp(bak, &len);
+    if (!text) { snprintf(err, errlen, "cannot read %s", bak); return false; }
+    bool ok = write_atomic(path, text, err, errlen);
+    free(text);
+    if (!ok) return false;
+    remove_file(bak);
+    return true;
+}
+
+static char *build_block(const char *ip, char *err, int errlen) {
+    int rc = 0;
+    openpak_rule *rules = effective_rules(openpak_active_policy(), &rc);
+    if (!rules) { snprintf(err, errlen, "out of memory"); return NULL; }
+    size_t cap = 512 + (size_t)rc * (OPENPAK_HOST_MAX + OPENPAK_ADDR_MAX + 4);
+    char *out = malloc(cap);
+    if (!out) { free(rules); snprintf(err, errlen, "out of memory"); return NULL; }
+    int n = snprintf(out, cap, "%s\n", OPENPAK_BEGIN);
+    for (int h = 0; h < rc && n > 0 && (size_t)n < cap; h++)
+        n += snprintf(out + n, cap - (size_t)n, "%s %s\n",
+                      rules[h].address[0] ? rules[h].address : ip, rules[h].host);
+    free(rules);
+    if (n > 0 && (size_t)n < cap) snprintf(out + n, cap - (size_t)n, "%s\n", OPENPAK_END);
+
+    // ams_mitm aborts at boot on a hosts file of 0x8000 bytes or more
+    // (dnsmitm_host_redirection.cpp: AMS_ABORT_UNLESS(hosts_size < 0x8000)), and a
+    // console that fatals before the menu can only be fixed from a PC. Refuse here
+    // instead, before anything is written, so the files on the card stay as they were.
+    if (strlen(out) >= HOSTS_FILE_MAX) {
+        snprintf(err, errlen, "hosts file would be %zu bytes; Atmosphere refuses %d or more",
+                 strlen(out), HOSTS_FILE_MAX);
+        free(out);
+        return NULL;
+    }
+    return out;
 }
 
 bool openpak_enabled(void) {
@@ -393,48 +467,39 @@ bool openpak_enabled(void) {
 }
 
 bool openpak_enable(const char *ip, char *err, int errlen) {
+    char *block = build_block(ip, err, errlen);
+    if (!block) return false;
+
+    ensure_hosts_dir();
+
+    // Back up every pre-existing hosts file before replacing anything, so a failure
+    // never leaves a half-configured SD card or loses the user's original rules.
     for (int i = 0; i < hosts_files_count; i++) {
-        long len = 0;
-        char *text = slurp(hosts_path(i), &len);
-        char *stripped = strip_block(text ? text : "");
-        free(text);
-        if (!stripped) { snprintf(err, errlen, "out of memory"); return false; }
-        char *base = neutralize_conflicts(stripped);
-        free(stripped);
-        if (!base) { snprintf(err, errlen, "out of memory"); return false; }
-
-        // block = existing content (ours removed) + a fresh block
-        int rc = 0;
-        openpak_rule *rules = effective_rules(openpak_active_policy(), &rc);
-        if (!rules) { free(base); snprintf(err, errlen, "out of memory"); return false; }
-        size_t cap = strlen(base) + 512 + (size_t)rc * (OPENPAK_HOST_MAX + OPENPAK_ADDR_MAX + 4);
-        char *out = malloc(cap);
-        if (!out) { free(rules); free(base); snprintf(err, errlen, "out of memory"); return false; }
-        int n = snprintf(out, cap, "%s%s%s\n", base,
-                         (strlen(base) && base[strlen(base) - 1] != '\n') ? "\n" : "",
-                         OPENPAK_BEGIN);
-        for (int h = 0; h < rc && n > 0 && (size_t)n < cap; h++)
-            n += snprintf(out + n, cap - (size_t)n, "%s %s\n",
-                          rules[h].address[0] ? rules[h].address : ip, rules[h].host);
-        free(rules);
-        if (n > 0 && (size_t)n < cap) snprintf(out + n, cap - (size_t)n, "%s\n", OPENPAK_END);
-        free(base);
-
-        // ams_mitm aborts at boot on a hosts file of 0x8000 bytes or more
-        // (dnsmitm_host_redirection.cpp: AMS_ABORT_UNLESS(hosts_size < 0x8000)), and a
-        // console that fatals before the menu can only be fixed from a PC. Refuse here
-        // instead, before anything is written, so the file on the card stays as it was.
-        if (strlen(out) >= HOSTS_FILE_MAX) {
-            snprintf(err, errlen, "hosts file would be %zu bytes; Atmosphere refuses %d or more",
-                     strlen(out), HOSTS_FILE_MAX);
-            free(out);
-            return false;
-        }
-
-        bool ok = write_atomic(hosts_path(i), out, err, errlen);
-        free(out);
-        if (!ok) return false;
+        char path[320];
+        snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
+        if (!backup_original_once(path, err, errlen)) { free(block); return false; }
     }
+    char extras[32][64];
+    int nextras = collect_extra_hosts(extras, 32, false);
+    for (int i = 0; i < nextras; i++) {
+        char path[384];
+        snprintf(path, sizeof(path), "%s/atmosphere/hosts/%s", openpak_root, extras[i]);
+        if (!backup_original_once(path, err, errlen)) { free(block); return false; }
+    }
+
+    for (int i = 0; i < hosts_files_count; i++) {
+        char path[320];
+        snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
+        if (!write_atomic(path, block, err, errlen)) { free(block); return false; }
+    }
+    free(block);
+
+    for (int i = 0; i < nextras; i++) {
+        char path[384];
+        snprintf(path, sizeof(path), "%s/atmosphere/hosts/%s", openpak_root, extras[i]);
+        if (!remove_file(path)) { snprintf(err, errlen, "cannot park %s", path); return false; }
+    }
+
     // What was just installed, so the next launch can tell whether openpak.org has moved on.
     // Best effort: without the record the installed set is read back from the hosts block.
     char digest[65], e2[96];
@@ -448,29 +513,46 @@ bool openpak_enable(const char *ip, char *err, int errlen) {
 bool openpak_disable(char *err, int errlen) {
     char record[320];
     snprintf(record, sizeof(record), "%s%s", openpak_root, OPENPAK_DIGEST_RECORD);
-    remove(record);
+    remove_file(record);
+
     for (int i = 0; i < hosts_files_count; i++) {
+        char path[320], bak[384];
+        snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
+        snprintf(bak, sizeof(bak), "%s.bak", path);
+        if (file_exists(bak)) {
+            if (!restore_backup(path, bak, err, errlen)) return false;
+            continue;
+        }
+        // No .bak: either there was no pre-existing file, or this console was enabled by
+        // an older patcher that edited the file in place. Strip our block and undo any
+        // legacy #openpak-off# prefixes; remove the file if nothing else remains.
         long len = 0;
-        char *text = slurp(hosts_path(i), &len);
-        if (!text) continue;               // nothing there = nothing to undo
+        char *text = slurp(path, &len);
+        if (!text) continue;
         char *stripped = strip_block(text);
         free(text);
         if (!stripped) { snprintf(err, errlen, "out of memory"); return false; }
-        // A full revert: our block goes, and the lines we commented out come back exactly as
-        // they were. Whatever the console did before this tool ran, it does again.
         char *base = restore_conflicts(stripped);
         free(stripped);
         if (!base) { snprintf(err, errlen, "out of memory"); return false; }
-
-        // If nothing but our own additions was ever in there, take the file with us.
         if (only_whitespace(base)) {
             free(base);
-            remove(hosts_path(i));
+            remove_file(path);
             continue;
         }
-        bool ok = write_atomic(hosts_path(i), base, err, errlen);
+        bool ok = write_atomic(path, base, err, errlen);
         free(base);
         if (!ok) return false;
+    }
+
+    char backups[32][64];
+    int nbackups = collect_extra_hosts(backups, 32, true);
+    for (int i = 0; i < nbackups; i++) {
+        char bak[384], orig[384];
+        snprintf(bak, sizeof(bak), "%s/atmosphere/hosts/%s", openpak_root, backups[i]);
+        size_t nl = strlen(backups[i]);
+        snprintf(orig, sizeof(orig), "%s/atmosphere/hosts/%.*s", openpak_root, (int)(nl - 4), backups[i]);
+        if (!restore_backup(orig, bak, err, errlen)) return false;
     }
     return true;
 }
