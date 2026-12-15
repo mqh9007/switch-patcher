@@ -62,7 +62,7 @@ Custom builds, edits to SoC voltage tables or fine-tuning fields, and values
 outside the import limits can prevent import. The patcher keeps the original
 file. A successful preview cannot predict boot or stability on your hardware.
 
-The OpenPak 2.6.1.3 combined Loader is also recognized. Only little-endian
+The OpenPak 2.6.2 and earlier OpenPak 2.6.1.3 combined Loaders are also recognized. Only little-endian
 CUST words 3 through 105 transfer, including 27 Erista and 24 Mariko GPU
 voltage entries. All other bytes come from the pinned bundled Loader. The
 import journal adds a SHA-256 digest of the result to the original one-byte
@@ -84,7 +84,8 @@ Use Linux with devkitA64 r30 (GCC 16.1), devkitPro tools including hactool,
 a host C++17 compiler, Python 3, OpenSSL development headers, Git, curl,
 GNU make, tar, sha256sum and flock. Use a fresh absolute build directory on
 a filesystem with several GiB free. The script stages libnx locally and checks
-all three source archives against pinned hashes. The upstream Atmosphère build
+all four source archives (Atmosphère 1.12.3, Horizon-OC 2.6.2 `2.6.0` branch,
+sys-clk-hoc 2.6.1.3 and libnx) against pinned hashes. The upstream Atmosphère build
 may print Git metadata errors for source archives. We supply the revision to make.
 
 ```sh
@@ -96,8 +97,9 @@ python3 tools/test-system.py --hoc-loader "$work/result/hoc.kip" \
     --package3 /path/to/official/atmosphere/package3
 ```
 
-The build checks the uncompressed KIP layout and runs the pinned sys-clk-hoc
-reader against the result. The host test checks detection and removal in a
+The build checks the uncompressed KIP layout, verifies that `hoc_hookpayload`
+fits the HOS 23.x `pcv` `.text` cave (`<= 0x3c` bytes), and runs the pinned
+sys-clk-hoc reader against the result. The host test checks detection and removal in a
 temporary SD tree. These checks cannot establish runtime compatibility.
 The output is a GPLv2 Loader. Retain the source archives, build instructions,
 OpenPak patch and upstream licences with any test distribution.

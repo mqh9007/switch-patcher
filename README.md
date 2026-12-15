@@ -21,7 +21,7 @@ OpenPak's Switch Patcher.
 ## Horizon-OC
 
 Choose **OpenPak**, **OpenPak + HOC** or **Nintendo**. On emuMMC, the optional
-HOC mode installs the bundled combined Loader and sys-clk-hoc 2.6.1.3. No separate
+HOC mode installs the bundled combined Horizon-OC 2.6.2 Loader and sys-clk-hoc 2.6.1.3. No separate
 download is needed. Press **Y** to accept the first-use warning or **B** to cancel.
 Selecting either other mode removes the managed HOC files and keeps profiles.
 

@@ -3,6 +3,19 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.3.45 — 2026-12-15
+
+- Rebuild the bundled OpenPak + HOC Loader (`romfs/hoc/hoc.kip`) from the
+  released Horizon-OC 2.6.2 source (`Horizon-OC/Horizon-OC` `2.6.0` branch
+  `a8e50a27`, `KIP_VERSION 262`) on Atmosphère 1.12.3 instead of
+  `ppkantorski/Horizon-OC`'s `main`-branch unreleased 3.0.0 Loader. Fixes the
+  40-byte vs 164-byte `hoc_hookpayload` cave overflow on HOS 23.x `pcv`, drops
+  the experimental 3.0.0 Mariko hooks, and restores `CustomizeTable` ABI
+  alignment with bundled `sys-clk-hoc 2.6.1.3`.
+- Keep the prior `OpenPak 2.6.1.3` combined Loader recognized for HOC tuning
+  import and verify `hoc_hookpayload <= 0x3c` and post-`marikoGpuVoltArray`
+  fields in `tools/test-hoc-loader.py`. Physical console testing remains pending.
+
 ## v0.3.44
 
 - Preview and optionally import supported hoc.kip settings from a recognized

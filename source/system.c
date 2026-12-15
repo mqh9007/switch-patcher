@@ -32,7 +32,7 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define HOC_DROP HOC_DIR "/disabling"
 #define HOC_ACCEPT HOC_DIR "/accepted-1"
 #define HOC_BOOT HOC_DIR "/boot"
-#define HOC_SHA "1b0ea3897439c49ddf8ae864a6bc6e9d1e8b9b1af98fafedd235ca096b27eff7"
+#define HOC_SHA "01dbf9780f78ee99ed7f1f5cd31bc2e6b169033f645f9f4010d09a94c4d4a0da"
 #define PACKAGE "/atmosphere/package3"
 #define STORE "/atmosphere/contents/0100000000000800/romfs/ssl_TrustedCerts.bdf"
 #define CACHE "/atmosphere/contents/0100000000000800/romfs_metadata.bin"

@@ -7,6 +7,7 @@ typedef struct {
     const char *name, *sha;
 } HocLayout;
 static const HocLayout layouts[] = {
+    {428812,389444,"OpenPak 2.6.2","016664ad475cf6d31e9f24bc70a26b451e9c45bd61331e7f3d3341b32bc77d03"},
     {441636,402268,"OpenPak 2.6.1.3","2ee3c180211968a78e594a8cac9beaf67e210bfb4bec59c724c7800c580e76a0"},
     {353980,325900,"2.5.0","3113eb6c7507b73c5fec4dcd43c550144a466507bda021a92366e1cdf16d6bb0"},
     {353980,325900,"2.5.1","403dd6f2bee36012d726cda82c42b44c7a7b02a28f9569f4426aab81f7372dc6"},
