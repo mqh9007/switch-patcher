@@ -87,6 +87,14 @@ static const char *const superseded_dir = "/atmosphere/exefs_patches/openpak-d2r
 static const char *const superseded_files[] = {
     "4DE22400C997ED2373F0643E9FE9B079DB0E8D72.ips",
     "DB0507F36B84200AC05F75D76ED5026F903E6C9.ips",
+    "DB0507F36B84200AC05F75D76ED5026F903E6C90.ips",
+};
+// Earlier switch-patcher builds shipped the D2R v1.0.34.0 IPS under a 39-character stem
+// (dropping the trailing '0' nibble of 0x90). Atmosphere's IsIpsFileForModule rejects
+// odd-length filenames; remove the dead file when reinstalling or switching back.
+static const char *const superseded_dir_d2r_odd = "/atmosphere/exefs_patches/openpak_d2r_trust";
+static const char *const superseded_files_d2r_odd[] = {
+    "DB0507F36B84200AC05F75D76ED5026F903E6C9.ips",
 };
 // Retired Astro key patch (v0.3.31 only): the production pair serves unpatched
 // consoles, so a stale copy must not keep patching with the empty key.
@@ -111,6 +119,8 @@ static int remove_superseded_one(const char *dir, const char *const *files, size
 static int remove_superseded(void) {
     int removed = remove_superseded_one(superseded_dir, superseded_files,
         sizeof(superseded_files) / sizeof(superseded_files[0]));
+    removed += remove_superseded_one(superseded_dir_d2r_odd, superseded_files_d2r_odd,
+        sizeof(superseded_files_d2r_odd) / sizeof(superseded_files_d2r_odd[0]));
     removed += remove_superseded_one(superseded_dir_astro, superseded_files_astro,
         sizeof(superseded_files_astro) / sizeof(superseded_files_astro[0]));
     return removed;

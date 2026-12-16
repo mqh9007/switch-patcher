@@ -181,6 +181,40 @@ if os.path.exists(among_ips):
         target = bl_off + imm * 4
         check(target == cave[0][0], "among_us_dtls BL must target the code-cave routine")
 
+# 2d. Diablo II: Resurrected game-server CA trust patches (base + update v1.0.34.0):
+#     each IPS32 replaces the title's embedded DigiCert PEM bundle with romfs/ca.pem,
+#     newline-padded to the original slot size. Build-id stems must be even-length hex
+#     (Atmosphere's IsIpsFileForModule rejects odd-length filenames like the 39-char stem).
+d2r_dir = os.path.join(ROOT, "romfs/patches/exefs_patches/openpak_d2r_trust")
+ca_pem = open(os.path.join(ROOT, "romfs/ca.pem"), "rb").read().replace(b"\r\n", b"\n")
+check(not os.path.exists(os.path.join(d2r_dir, "DB0507F36B84200AC05F75D76ED5026F903E6C9.ips")),
+      "openpak_d2r_trust must not ship the odd-length 39-char update build id")
+for label, bid, want_off, want_size in (
+    ("base", "4DE22400C997ED2373F0643E9FE9B079DB0E8D72", 0x1B00133, 4741),
+    ("v1.0.34.0", "DB0507F36B84200AC05F75D76ED5026F903E6C90", 0x1D6549A, 13093),
+):
+    d2r_ips = os.path.join(d2r_dir, bid + ".ips")
+    check(os.path.exists(d2r_ips), f"openpak_d2r_trust {label} ({bid}) IPS missing")
+    if os.path.exists(d2r_ips):
+        recs = parse_ips32(d2r_ips)
+        check(len(recs) == 1 and recs[0][0] == want_off and len(recs[0][1]) == want_size,
+              f"openpak_d2r_trust {label} record offset/size unexpected")
+        if len(recs) == 1:
+            data = recs[0][1]
+            check(data.startswith(ca_pem) and set(data[len(ca_pem):]) <= {0x0A},
+                  f"openpak_d2r_trust {label} payload must be romfs/ca.pem newline-padded")
+
+# 2e. Every shipped .ips filename must satisfy Atmosphere's IsIpsFileForModule rules:
+#     valid hex build id, even length, 2..64 hex chars (1..32 bytes).
+for dirpath, _, filenames in os.walk(os.path.join(ROOT, "romfs/patches")):
+    for fname in sorted(filenames):
+        if not fname.endswith(".ips"):
+            continue
+        stem = fname[:-4]
+        rel = os.path.relpath(os.path.join(dirpath, fname), ROOT)
+        check(2 <= len(stem) <= 64 and len(stem) % 2 == 0 and all(c in "0123456789ABCDEFabcdef" for c in stem),
+              f"{rel}: build id stem {stem!r} is invalid for Atmosphere (len={len(stem)})")
+
 # 3. The store-trust FS change is compiled into OpenPak's fusee (romfs/system/fusee-1.12.3.bin,
 #    docs/install-trust.md). Atmosphere's fusee (1.11.2 through 1.12.3) reads no /atmosphere/kip_patches, so no
 #    kip_patches payload may ship: it would look installed and do nothing.
