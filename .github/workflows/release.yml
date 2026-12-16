@@ -130,10 +130,10 @@ jobs:
           # The version comes from the tag, never from the Makefile: the build container has no
           # git, and a hand-kept number drifted (v0.3.10 reported 0.3.9).
           case "$GITHUB_REF" in refs/tags/v*) VER="${GITHUB_REF#refs/tags/v}";; *) VER="dev-${GITHUB_SHA::7}";; esac
-          # Use the runner's Docker daemon (with host uid/gid so workspace files stay writable):
-          # podman on ubuntu-24.04 started hitting Docker Hub auth token errors on anonymous pulls.
-          docker run --rm --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/src" -w /src \
-            docker.io/devkitpro/devkita64:latest make APP_VERSION="$VER"
+          # Pull via mirror.gcr.io (identical manifest digest, avoids Docker Hub anonymous auth
+          # failures on GitHub-hosted runners).
+          podman run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            mirror.gcr.io/devkitpro/devkita64:latest make APP_VERSION="$VER"
       - name: Package Homebrew Menu test build
         run: python3 tools/build-homebrew-zip.py --out homebrew.zip
       - name: Keep the Homebrew Menu test build
