@@ -213,12 +213,12 @@ static void render_diagnostics(const diagnostics *d, bool repairable, bool confi
     draw_mark(72, 43, 56);
     txt_draw(146, 50, PX_TITLE, TXT_LEFT, STRONG, "Network Diagnostics");
     txt_draw(1208, 63, PX_LABEL, TXT_RIGHT, MUTED, "Switch Patcher %s", OPENPAK_VERSION);
-    gfx_rounded(72, 124, 1136, 368, 18, RAISED);
+    gfx_rounded(72, 116, 1136, 382, 18, RAISED);
     for (int i = 0; i < DIAG_ROWS; i++) {
-        int y = 138 + 44*i;
+        int y = 128 + 41 * i;
         txt_draw(98, y, PX_BODY, TXT_LEFT, INK, "%s", diag_labels[i]);
         txt_draw(1182, y, PX_BODY, TXT_RIGHT, STRONG, "%s", diag_value(d,i));
-        if (i) gfx_rect(98, y-10, 1084, 1, LINE);
+        if (i) gfx_rect(98, y - 9, 1084, 1, LINE);
     }
     txt_draw(72, 514, PX_BODY, TXT_LEFT, confirm ? WARN : INK, "%s",
              confirm ? "Replace managed hosts rules and set competing files aside? Reboot afterwards." : diag_advice(d));
@@ -468,7 +468,7 @@ int main(void) {
         if (!asking && !confirm_reboot && (down & HidNpadButton_X)) {
             testing = true;
             note[0] = 0;
-            render(ip, on, sel, "Testing network and UDP connectivity...", false, false);
+            render(ip, on, sel, "Testing certificate, network and UDP connectivity...", false, false);
             result = (diagnostics){.enabled = on, .hosts_ok = on && openpak_hosts_match(ip), .reboot = pending};
             diag_run(&result);
             render_diagnostics(&result, on && assets_ready && supported && !pending, false, note);

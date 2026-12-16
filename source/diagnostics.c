@@ -13,32 +13,39 @@
 #include <switch.h>
 #endif
 
-const char *const diag_labels[DIAG_ROWS] = {"OpenPak hosts files",   "NAT server DNS", "Network profile",
-                                            "Sign-in configuration", "UDP server 1",   "UDP server 2",
-                                            "External mapping",      "Reboot"};
+const char *const diag_labels[DIAG_ROWS] = {"OpenPak hosts files",   "OpenPak certificate",
+                                            "NAT server DNS",        "Network profile",
+                                            "Sign-in configuration", "UDP server 1",
+                                            "UDP server 2",          "External mapping",
+                                            "Reboot"};
 
 const char *diag_value(const diagnostics *d, int row) {
+    static const char *const cert[] = {"Skipped", "Active", "Not active", "Probe error"};
     static const char *const dns[] = {"Skipped", "Lookup failed", "Same address", "Distinct addresses",
                                       "Blocked address"};
     static const char *const ports[] = {"No reply", "10025 only", "10125 only", "10025 and 10125"};
     if (row == 0)
         return !d->enabled ? "OpenPak inactive" : d->hosts_ok ? "Match" : "Check rules";
-    if (row == 7)
+    if (row == DIAG_ROWS - 1)
         return d->reboot ? "Required" : "No changes this session";
     if (d->reboot || !d->enabled)
         return "Skipped";
+    if (row == 1) {
+        unsigned c = (unsigned)d->cert <= CERT_PROBE_ERROR ? (unsigned)d->cert : CERT_PROBE_ERROR;
+        return cert[c];
+    }
     if (!d->online)
         return "Network unavailable";
     switch (row) {
-    case 1:
-        return dns[d->dns];
     case 2:
-        return d->profile ? "Reached" : "Unavailable";
+        return dns[d->dns];
     case 3:
-        return d->auth ? "Reached" : "Unavailable";
+        return d->profile ? "Reached" : "Unavailable";
     case 4:
+        return d->auth ? "Reached" : "Unavailable";
     case 5:
-        return d->udp_error ? "Probe error" : ports[(d->replies >> (2 * (row - 4))) & 3];
+    case 6:
+        return d->udp_error ? "Probe error" : ports[(d->replies >> (2 * (row - 5))) & 3];
     default:
         return d->changed ? "Varies by destination" : d->replies == 15 ? "Stable in test" : "Inconclusive";
     }
@@ -51,6 +58,10 @@ const char *diag_advice(const diagnostics *d) {
         return "Reboot before testing again. The console loads host rules at startup.";
     if (!d->hosts_ok)
         return "Check for changed or competing hosts files. Repair the rules and reboot.";
+    if (d->cert == CERT_INACTIVE)
+        return "Boot OpenPak (package3-openpak) in hekate, or reapply OpenPak and reboot.";
+    if (d->cert != CERT_ACTIVE)
+        return "Could not verify the OpenPak certificate. Reapply OpenPak and reboot.";
     if (!d->online)
         return "Connect to the internet and retry.";
     if (d->dns != DNS_DISTINCT)
@@ -151,7 +162,81 @@ static void probe(diagnostics *d, const uint32_t servers[2]) {
     close(fd);
 }
 
+static enum cert_result classify_cert(uint32_t cert_id, uint32_t status, const void *der,
+                                      size_t der_size, const void *expected, size_t expected_size) {
+    if (!expected || !expected_size)
+        return CERT_PROBE_ERROR;
+    if (cert_id != 1033 || status != 1 || !der || der_size != expected_size)
+        return CERT_INACTIVE;
+    return memcmp(der, expected, expected_size) == 0 ? CERT_ACTIVE : CERT_INACTIVE;
+}
+
+static uint8_t *read_ca_der(const char *path, size_t *out_size) {
+    if (out_size)
+        *out_size = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    long n = ftell(f);
+    if (n <= 0 || n > 65536 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    uint8_t *buf = malloc((size_t)n);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
+    fclose(f);
+    if (out_size)
+        *out_size = (size_t)n;
+    return buf;
+}
+
 #ifndef OPENPAK_HOST_TEST
+static enum cert_result probe_cert(void) {
+    _Static_assert(SslCaCertificateId_DSTRootCAX3 == 1033 && SslTrustedCertStatus_EnabledTrusted == 1,
+                   "ssl slot constants");
+    size_t ca_size = 0;
+    uint8_t *ca = read_ca_der("romfs:/ca.der", &ca_size);
+    if (!ca)
+        return CERT_PROBE_ERROR;
+    if (R_FAILED(sslInitialize(1))) {
+        free(ca);
+        return CERT_PROBE_ERROR;
+    }
+    enum cert_result res = CERT_PROBE_ERROR;
+    u32 id = SslCaCertificateId_DSTRootCAX3, size = 0, total = 0;
+    Result rc = sslGetCertificateBufSize(&id, 1, &size);
+    if (R_SUCCEEDED(rc) && size >= sizeof(SslBuiltInCertificateInfo) && size <= 1024 * 1024) {
+        void *buf = calloc(1, size);
+        if (buf && R_SUCCEEDED(sslGetCertificates(buf, size, &id, 1, &total))) {
+            if (total == 0) {
+                res = CERT_INACTIVE;
+            } else if (total == 1) {
+                const SslBuiltInCertificateInfo *info = buf;
+                if (info->cert_size == 0) {
+                    res = classify_cert(info->cert_id, info->status, NULL, 0, ca, ca_size);
+                } else {
+                    uintptr_t start = (uintptr_t)buf, data = (uintptr_t)info->cert_data;
+                    if (data >= start && data - start <= size && info->cert_size <= size - (data - start))
+                        res = classify_cert(info->cert_id, info->status, info->cert_data,
+                                            (size_t)info->cert_size, ca, ca_size);
+                }
+            }
+        }
+        free(buf);
+    }
+    sslExit();
+    free(ca);
+    return res;
+}
+
 static bool reachable(const char *url, const char *key) {
     char err[128];
     size_t len;
@@ -162,7 +247,10 @@ static bool reachable(const char *url, const char *key) {
 }
 
 void diag_run(diagnostics *d) {
-    if (!d->enabled || d->reboot || !openpak_connected() || R_FAILED(socketInitializeDefault()))
+    if (!d->enabled || d->reboot)
+        return;
+    d->cert = probe_cert();
+    if (!openpak_connected() || R_FAILED(socketInitializeDefault()))
         return;
     d->online = true;
     if (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK) {

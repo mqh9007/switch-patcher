@@ -10,6 +10,7 @@ int main(int argc, char **argv) {
                      .online = true,
                      .profile = true,
                      .auth = true,
+                     .cert = CERT_ACTIVE,
                      .dns = DNS_DISTINCT};
     if (argc == 2 && !strcmp(argv[1], "--live")) {
         uint32_t live[] = {inet_addr("145.241.199.19"), inet_addr("145.241.228.207")};
@@ -22,8 +23,65 @@ int main(int argc, char **argv) {
     assert(classify(0x7f000001, 1) == DNS_BLOCKED && classify(1, 2) == DNS_DISTINCT);
     assert(strstr(diag_advice(&d), "Missing UDP"));
     d.reboot = true;
-    assert(!strcmp(diag_value(&d, 4), "Skipped"));
+    assert(!strcmp(diag_value(&d, 1), "Skipped"));
+    assert(!strcmp(diag_value(&d, 5), "Skipped"));
+    assert(!strcmp(diag_value(&d, 8), "Required"));
     d.reboot = false;
+    assert(!strcmp(diag_value(&d, 8), "No changes this session"));
+
+    size_t ca_len = 0;
+    assert(read_ca_der("romfs/does-not-exist.der", &ca_len) == NULL && ca_len == 0);
+    uint8_t *ca = read_ca_der("romfs/ca.der", &ca_len);
+    assert(ca && ca_len > 0);
+    assert(classify_cert(1033, 1, ca, ca_len, ca, ca_len) == CERT_ACTIVE);
+    uint8_t *modified = malloc(ca_len);
+    assert(modified);
+    memcpy(modified, ca, ca_len);
+    modified[ca_len / 2] ^= 0xff;
+    assert(classify_cert(1033, 1, modified, ca_len, ca, ca_len) == CERT_INACTIVE);
+    free(modified);
+    assert(classify_cert(1033, 1, ca, ca_len - 1, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1033, 1, NULL, 0, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1033, 0, ca, ca_len, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1033, 2, ca, ca_len, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1033, 3, ca, ca_len, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1000, 1, ca, ca_len, ca, ca_len) == CERT_INACTIVE);
+    assert(classify_cert(1033, 1, ca, ca_len, NULL, ca_len) == CERT_PROBE_ERROR);
+    assert(classify_cert(1033, 1, ca, ca_len, ca, 0) == CERT_PROBE_ERROR);
+    free(ca);
+
+    diagnostics cert_diag = {.enabled = true, .hosts_ok = true, .cert = CERT_INACTIVE};
+    assert(!strcmp(diag_value(&cert_diag, 1), "Not active"));
+    assert(!strcmp(diag_value(&cert_diag, 2), "Network unavailable"));
+    assert(strstr(diag_advice(&cert_diag), "package3-openpak") != NULL);
+
+    cert_diag.online = true;
+    cert_diag.profile = true;
+    cert_diag.auth = true;
+    cert_diag.dns = DNS_DISTINCT;
+    cert_diag.replies = 15;
+    assert(strstr(diag_advice(&cert_diag), "package3-openpak") != NULL);
+    assert(!strstr(diag_advice(&cert_diag), "passed"));
+
+    char inactive_report[768];
+    diag_report(&cert_diag, inactive_report, sizeof(inactive_report));
+    assert(strstr(inactive_report, "OpenPak certificate: Not active\n") != NULL);
+
+    cert_diag.cert = CERT_PROBE_ERROR;
+    assert(!strcmp(diag_value(&cert_diag, 1), "Probe error"));
+    assert(!strstr(diag_advice(&cert_diag), "passed"));
+
+    cert_diag.cert = CERT_SKIPPED;
+    assert(!strcmp(diag_value(&cert_diag, 1), "Skipped"));
+    assert(!strstr(diag_advice(&cert_diag), "passed"));
+
+    cert_diag.enabled = false;
+    cert_diag.cert = CERT_ACTIVE;
+    assert(!strcmp(diag_value(&cert_diag, 1), "Skipped"));
+
+    diagnostics asym = {.enabled = true, .hosts_ok = true, .online = true, .replies = 1u | (2u << 2)};
+    assert(!strcmp(diag_value(&asym, 5), "10025 only"));
+    assert(!strcmp(diag_value(&asym, 6), "10125 only"));
     uint32_t servers[] = {inet_addr("127.0.0.1"), inet_addr("127.0.0.2")};
     int fd[4];
     for (int i = 0; i < 4; i++) {
@@ -57,7 +115,8 @@ int main(int argc, char **argv) {
     assert(strstr(diag_advice(&d), "restrict"));
     char report[768];
     diag_report(&d, report, sizeof(report));
-    assert(!strstr(report, "192.0.2") && !strstr(report, "4321") && strstr(report, "Varies"));
+    assert(!strstr(report, "192.0.2") && !strstr(report, "4321") && strstr(report, "Varies") &&
+           strstr(report, "OpenPak certificate: Active\n"));
     d.changed = false;
     assert(strstr(diag_advice(&d), "passed"));
     puts("diagnostics tests passed");

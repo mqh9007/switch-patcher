@@ -32,8 +32,11 @@ storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before en
 
 ## Network Diagnostics
 
-Press **X** on the network list with OpenPak active. Compare the installed hosts files
-with the currently generated rules and check for additional Atmosphère overrides.
+Press **X** on the network list with OpenPak active. It compares the installed hosts
+files with the currently generated rules, checks for additional Atmosphère overrides,
+and queries slot `1033` in the console's `ssl` service to verify the OpenPak CA is active
+(catching consoles booted with stock `package3` or `fusee.bin` instead of
+`atmosphere/package3-openpak`, which causes NPLN error `2321-4992`), even offline.
 **A** offers a hosts-only repair on supported setups. Confirm with **A** or cancel with
 **B**. Back up custom edits first. Repair preserves the original `.bak` files and
 replaces the active rules. Reboot after repair, then use **X** to retest.

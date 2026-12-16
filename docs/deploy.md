@@ -282,13 +282,16 @@ Use the same release for the boot ZIP and app. Keep a backup of your SD card.
 
 ## Network Diagnostics verification
 
-On a test emuMMC, press **X** on the network list. With Nintendo selected, online
-diagnostics and repair are disabled. After enabling OpenPak, choose Later and
-check that the screen asks for a reboot. The reminder lasts for this app session.
-Reboot and check again. Confirm that a competing emuMMC hosts file is detected,
-**B** cancels repair without changes and confirmed repair keeps existing backups.
-Use **Y** and check the SD report before sharing. Only the version and fixed result
-labels belong there.
+On a test emuMMC, press **X** on the network list. With Nintendo selected, the
+certificate check, online diagnostics, and repair are skipped/disabled. After enabling
+OpenPak, choose Later and check that the screen asks for a reboot. The reminder lasts
+for this app session. Reboot through `atmosphere/package3-openpak` and check again:
+confirm that **OpenPak certificate** reports **Active** (even while offline), whereas
+booting stock `atmosphere/package3` or `fusee.bin` (or removing the slot-1033 overlay)
+reports **Not active** with advice to boot `package3-openpak` or reapply OpenPak.
+Confirm that a competing emuMMC hosts file is detected, **B** cancels repair without
+changes and confirmed repair keeps existing backups. Use **Y** and check the SD report
+before sharing. Only the version and fixed categorical result labels belong there.
 
 The HTTPS checks request the public network profile and sign-in configuration.
 They do not authenticate a user. DNS checks compare the first IPv4 answer for
