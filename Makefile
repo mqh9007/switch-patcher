@@ -37,7 +37,7 @@ LDFLAGS  = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $
 # every time a portlib changes what it depends on.
 # FreeType only: text is rasterised into the framebuffer, so there is no SDL/EGL/mesa here and
 # the NRO loads in applet mode.
-LIBS    := $(shell $(PKGCONF) --static --libs freetype2 2>/dev/null) -lcurl -lz -ljson-c -lnx -lm
+LIBS    := $(shell $(PKGCONF) --static --libs freetype2 2>/dev/null) -lcurl -lz -ljson-c -lmbedx509 -lmbedcrypto -lnx -lm
 LIBDIRS := $(PORTLIBS) $(LIBNX)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))

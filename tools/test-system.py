@@ -46,8 +46,8 @@ if a.old_store_package3:
     OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
 # What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='e92fe760db5a1e4e8cf35768267f6617501fc924276a09a3a6859046bb0011c7'
-STORE_SHA='418fbfc44f25f36b5c6a4eef82f2125a561019c60bfd2b0df74f15672aca53b9'
+PREVIOUS_SHA='cafd54fe7fa8c4559b7b1d13f672ea4ad2880c395b6c2e11a7d48c8b791fecd3'
+STORE_SHA='db777c954a2c40dffa39af3bb1e26270fe1bdddc4dd85b5d9eb3c60daa0d98ce'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
@@ -657,6 +657,35 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
             assert alternate.stat().st_ino==alternate_stat.st_ino
             assert api.openpak_system_remove(err,256),err.value
         print('PASS: enable, reapply, interrupted activation, our own overlay replaced, conflict refusal, disable; active package untouched')
+        # Per-console fallback client certificate + untouched exosphere.ini (v0.4.0+).
+        croot=tmp/'client-pki';cstate=croot/'switch/openpak/system';cstate.mkdir(parents=True)
+        (cstate/'source.bdf').write_bytes(source)
+        (croot/'atmosphere').mkdir();(croot/'atmosphere/package3').write_bytes(original)
+        (croot/'bootloader').mkdir();(croot/'bootloader/hekate_ipl.ini').write_bytes(boot_original)
+        cexo=croot/'exosphere.ini';exo_blank=b'[exosphere]\nblank_prodinfo_sysmmc=1\nblank_prodinfo_emummc=1\n'
+        cexo.write_bytes(exo_blank)
+        croot_bytes=str(croot).encode();c.c_char_p.in_dll(api,'openpak_root').value=croot_bytes
+        saved_cert=cstate/'ssl_client.pem';saved_key=cstate/'ssl_client_key.pem'
+        live_cert=croot/'atmosphere/config/openpak/ssl_client.pem';live_key=croot/'atmosphere/config/openpak/ssl_client_key.pem'
+        assert api.openpak_system_install(err,256),err.value
+        assert cexo.read_bytes()==exo_blank and not (cstate/'exosphere.previous').exists()
+        assert saved_cert.read_bytes().startswith(b'-----BEGIN CERTIFICATE-----')
+        assert saved_key.read_bytes().startswith((b'-----BEGIN PRIVATE KEY-----',b'-----BEGIN RSA PRIVATE KEY-----'))
+        assert live_cert.read_bytes()==saved_cert.read_bytes() and live_key.read_bytes()==saved_key.read_bytes()
+        cert1=saved_cert.read_bytes();key1=saved_key.read_bytes()
+        assert api.openpak_system_remove(err,256),err.value
+        assert not live_cert.exists() and not live_key.exists()
+        assert saved_cert.read_bytes()==cert1 and saved_key.read_bytes()==key1
+        assert cexo.read_bytes()==exo_blank
+        # Re-enabling preserves the exact same console cert/key (stable DauthID).
+        assert api.openpak_system_install(err,256),err.value
+        assert live_cert.read_bytes()==cert1 and live_key.read_bytes()==key1
+        # Legacy v0.3.x upgrade: if exosphere.previous exists, disable still restores blank_prodinfo_emummc=1.
+        cexo.write_bytes(b'[exosphere]\nblank_prodinfo_sysmmc=1\nblank_prodinfo_emummc=0\n')
+        (cstate/'exosphere.previous').write_bytes(exo_blank)
+        assert api.openpak_system_remove(err,256),err.value
+        assert cexo.read_bytes()==exo_blank and not (cstate/'exosphere.previous').exists()
+        print('PASS: per-console fallback client cert generated, persisted across toggles, exosphere.ini untouched, legacy exosphere.previous restored')
         # Upgrade: every console enabled before store trust has the ams_mitm-only package at
         # package3-openpak. That one file is replaced; any other is still preserved.
         root=tmp/'upgrade';state=root/'switch/openpak/system';state.mkdir(parents=True)

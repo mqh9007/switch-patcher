@@ -3,6 +3,36 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.4.0 — 2026-12-16
+
+- **Blanked / rebuilt PRODINFO support (Client-PKI fallback):** consoles with Exosphère
+  `blank_prodinfo_emummc=1`, Incognito, or a rebuilt/stripped `PRODINFO` can now authenticate and
+  play on OpenPak without error `2123-0011` and without editing `/exosphere.ini`:
+  - `ams_mitm-1.12.3.kip` (`tools/atmosphere-ssl-client-pki.patch`): adds destination-gated
+    `ssl` / `ssl:s` MITM (`ssl_mitm`) that intercepts `ISslContext::RegisterInternalPki(DeviceClientCertDefault)`
+    only when the console's own device certificate fails, and lazily injects the per-console
+    fallback certificate on `DoHandshake` only for hosts redirected to OpenPak by `dns_mitm`
+    (failing closed with `2123-0011` on any non-OpenPak host). Unblanked consoles keep using
+    their hardware device certificate unchanged.
+  - `source/system.c`: generates a unique RSA-2048 fallback client certificate per console on
+    first enable (persisted in `/switch/openpak/system/ssl_client*.pem` so `DauthID` remains
+    stable across Nintendo ↔ OpenPak switches, copied to `/atmosphere/config/openpak/` while
+    OpenPak is active, and removed from `/atmosphere/config/openpak/` when returning to Nintendo).
+  - `/exosphere.ini` is no longer modified on enable or disable (legacy v0.3.x upgrades that
+    still have `/switch/openpak/system/exosphere.previous` still restore `blank_prodinfo_emummc=1`
+    when switching back to Nintendo).
+  - `inspector/scan.c`: recognizes an installed fallback client certificate alongside
+    `blank_prodinfo_emummc=1` as OK instead of flagging a `2123-0011` warning.
+- **New OpenPak logo:** updated `icon.svg`, HOME tile `icon.jpg`, and in-app `romfs/mark.rgba`
+  to the new OpenPak brand mark (`#53d3c4` + `#ffffff` on `#142938`).
+- **Horizon-OC hardware check:** verified `OpenPak + HOC` (`hoc.kip`, Horizon-OC 2.6.2 combined
+  Loader) + `ssl_mitm` + on-console generated fallback certificate on real hardware (23.0.1
+  emuMMC, Atmosphère 1.12.3, `blank_prodinfo_emummc=1`): clean boot, Friends, News, and eShop.
+- **Diablo II: Resurrected CA trust patch:** fixed the v1.0.34.0 IPS filename from 39 hex chars
+  to the full 40-char build ID (`DB0507F36B84200AC05F75D76ED5026F903E6C90.ips`), cleaned up the
+  stale odd-length filename during install/remove, and enforced even-length hex IPS names in
+  `tools/test-patches.py`.
+
 ## v0.3.45 — 2026-12-15
 
 - Rebuild the bundled OpenPak + HOC Loader (`romfs/hoc/hoc.kip`) from the

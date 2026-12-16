@@ -15,7 +15,7 @@ OpenPak's Switch Patcher.
 
 - Switches a CFW Switch between Nintendo's servers and OpenPak's, and back.
 - Writes a marked block of `dns_mitm` host rules for the domain families OpenPak claims. Selecting Nintendo removes it.
-- Installs the OpenPak CA into the console's certificate store and selects a boot package that lets OpenPak eShop titles start.
+- Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate (so consoles with `blank_prodinfo_emummc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`), and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 
 ## Horizon-OC

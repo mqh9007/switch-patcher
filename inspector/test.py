@@ -56,6 +56,9 @@ with tempfile.TemporaryDirectory() as directory:
     bad = scan()
     assert bad['Hekate'] == bad['Certificates'] == 3
     assert bad['Default hosts'] == bad['Other hosts'] == bad['emuMMC sign-in'] == bad['Loader override'] == 2
+    put('atmosphere/config/openpak/ssl_client.pem', b'-----BEGIN CERTIFICATE-----\n')
+    put('atmosphere/config/openpak/ssl_client_key.pem', b'-----BEGIN RSA PRIVATE KEY-----\n')
+    assert scan()['emuMMC sign-in'] == 0
     put('atmosphere/kips/override.kip', kip+b'extra')
     assert scan()['Loader override'] == 1
 print('PASS: offline inspector, ownership checks, menu edits, hosts, emuMMC, KIPs and unchanged cards')

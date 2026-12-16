@@ -15,11 +15,26 @@
 #include <unistd.h>
 #ifdef OPENPAK_HOST_TEST
 #include <openssl/sha.h>
+#ifndef OPENPAK_INSPECTOR
+#include <openssl/asn1.h>
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rand.h>
+#include <openssl/x509.h>
+#endif
 #define ASSET "romfs/"
 static void hash(uint8_t out[32], const void *data, size_t n) { SHA256(data, n, out); }
 #else
 #include <switch.h>
 #include "installtrust.h"
+#ifndef OPENPAK_INSPECTOR
+#include <mbedtls/bignum.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/rsa.h>
+#include <mbedtls/x509_crt.h>
+#endif
 #define ASSET "romfs:/"
 static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateHash(out, data, n); }
 #endif
@@ -50,6 +65,14 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define PROD_KEYS_ALT "/prod.keys"
 #define KSP_ABSENT STATE "/patches.absent"
 #define KSP_DRY_RUN "/switch/openpak/save-data-cloud.dry-run"
+#define CLIENT_CERT_SAVED STATE "/ssl_client.pem"
+#define CLIENT_KEY_SAVED  STATE "/ssl_client_key.pem"
+#define CLIENT_CERT_LIVE  "/atmosphere/config/openpak/ssl_client.pem"
+#define CLIENT_KEY_LIVE   "/atmosphere/config/openpak/ssl_client_key.pem"
+#define CLIENT_CERT_DER   "/atmosphere/config/openpak/ssl_client.der"
+#define CLIENT_KEY_DER    "/atmosphere/config/openpak/ssl_client_key.der"
+#define CLIENT_CERT_P12   "/atmosphere/config/openpak/ssl_client.p12"
+#define CLIENT_PEM_MAX    8192
 
 static uint32_t get32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
@@ -358,11 +381,146 @@ bool openpak_store_file_is_ours(void) {
 }
 
 
-// exosphere.ini's blank_prodinfo_emummc: 1 hides the console's identity from Nintendo, but a blank identity has no device certificate, so under OpenPak
-// nn.account fails 2123-0011 before opening a connection and nothing signs in (2026-09-24
-// 21:35Z). Under OpenPak's redirects the real identity never reaches Nintendo, so enable writes
-// 0; disable writes 1, the safe state for a console about to talk to Nintendo again. The file as
-// found is kept in /switch/openpak/system/exosphere.previous. blank_prodinfo_sysmmc is untouched.
+static bool pem_valid(const uint8_t *b,size_t n,const char *prefix) {
+    size_t pl=strlen(prefix);
+    return b && n>=pl && n<=CLIENT_PEM_MAX && !memcmp(b,prefix,pl);
+}
+
+#ifdef OPENPAK_INSPECTOR
+static bool client_cert_generate(uint8_t **cert_out,size_t *cert_n,uint8_t **key_out,size_t *key_n) {
+    (void)cert_out;(void)cert_n;(void)key_out;(void)key_n;
+    return false;
+}
+#elif defined(OPENPAK_HOST_TEST)
+static bool client_cert_generate(uint8_t **cert_out,size_t *cert_n,uint8_t **key_out,size_t *key_n) {
+    bool ok=false;
+    EVP_PKEY *pkey=EVP_RSA_gen(2048);
+    X509 *x=X509_new();
+    BIO *cbio=BIO_new(BIO_s_mem()),*kbio=BIO_new(BIO_s_mem());
+    uint8_t rnd[16];
+    if(!pkey || !x || !cbio || !kbio || RAND_bytes(rnd,sizeof(rnd))!=1)goto done;
+    uint64_t serial=0;
+    for(int i=0;i<8;++i)serial=(serial<<8)|rnd[i];
+    serial&=0x7fffffffffffffffULL;
+    if(!serial)serial=1;
+    char cn[48];
+    snprintf(cn,sizeof(cn),"OpenPak-Device-%02x%02x%02x%02x%02x%02x%02x%02x",
+             rnd[8],rnd[9],rnd[10],rnd[11],rnd[12],rnd[13],rnd[14],rnd[15]);
+    if(X509_set_version(x,2)!=1 || ASN1_INTEGER_set_uint64(X509_get_serialNumber(x),serial)!=1)goto done;
+    if(ASN1_TIME_set_string_X509(X509_getm_notBefore(x),"20200101000000Z")!=1 ||
+       ASN1_TIME_set_string_X509(X509_getm_notAfter(x),"20991231235959Z")!=1)goto done;
+    X509_NAME *name=X509_NAME_new();
+    if(!name ||
+       X509_NAME_add_entry_by_txt(name,"O",MBSTRING_ASC,(const unsigned char *)"OpenPak",-1,-1,0)!=1 ||
+       X509_NAME_add_entry_by_txt(name,"CN",MBSTRING_ASC,(const unsigned char *)cn,-1,-1,0)!=1 ||
+       X509_set_subject_name(x,name)!=1 || X509_set_issuer_name(x,name)!=1 || X509_set_pubkey(x,pkey)!=1) {
+        X509_NAME_free(name);goto done;
+    }
+    X509_NAME_free(name);
+    if(X509_sign(x,pkey,EVP_sha256())<=0)goto done;
+    if(PEM_write_bio_X509(cbio,x)!=1 || PEM_write_bio_PrivateKey(kbio,pkey,NULL,NULL,0,NULL,NULL)!=1)goto done;
+    char *cp=NULL,*kp=NULL;
+    long cl=BIO_get_mem_data(cbio,&cp),kl=BIO_get_mem_data(kbio,&kp);
+    if(cl<=0 || kl<=0 || cl>CLIENT_PEM_MAX || kl>CLIENT_PEM_MAX)goto done;
+    uint8_t *cb=malloc((size_t)cl),*kb=malloc((size_t)kl);
+    if(!cb || !kb) { free(cb);free(kb);goto done; }
+    memcpy(cb,cp,(size_t)cl);memcpy(kb,kp,(size_t)kl);
+    *cert_out=cb;*cert_n=(size_t)cl;*key_out=kb;*key_n=(size_t)kl;
+    ok=true;
+done:
+    BIO_free(cbio);BIO_free(kbio);X509_free(x);EVP_PKEY_free(pkey);
+    return ok;
+}
+#else
+static int switch_csrng_entropy(void *ctx,unsigned char *output,size_t len) {
+    bool *ready=(bool *)ctx;
+    if(!ready || !*ready || R_FAILED(csrngGetRandomBytes(output,len)))return -1;
+    return 0;
+}
+
+static bool client_cert_generate(uint8_t **cert_out,size_t *cert_n,uint8_t **key_out,size_t *key_n) {
+    bool ok=false,csrng_ready=R_SUCCEEDED(csrngInitialize());
+    mbedtls_ctr_drbg_context drbg;
+    mbedtls_pk_context pk;
+    mbedtls_x509write_cert crt;
+    mbedtls_mpi serial;
+    mbedtls_ctr_drbg_init(&drbg);
+    mbedtls_pk_init(&pk);
+    mbedtls_x509write_crt_init(&crt);
+    mbedtls_mpi_init(&serial);
+    uint8_t *cb=calloc(1,CLIENT_PEM_MAX),*kb=calloc(1,CLIENT_PEM_MAX);
+    uint8_t rnd[16];
+    if(!csrng_ready || !cb || !kb)goto done;
+    if(mbedtls_ctr_drbg_seed(&drbg,switch_csrng_entropy,&csrng_ready,
+                             (const unsigned char *)"openpak-ssl-pki",15)!=0)goto done;
+    if(mbedtls_ctr_drbg_random(&drbg,rnd,sizeof(rnd))!=0)goto done;
+    rnd[0]&=0x7f;if(!rnd[0])rnd[0]=1;
+    if(mbedtls_mpi_read_binary(&serial,rnd,8)!=0)goto done;
+    if(mbedtls_pk_setup(&pk,mbedtls_pk_info_from_type(MBEDTLS_PK_RSA))!=0)goto done;
+    if(mbedtls_rsa_gen_key(mbedtls_pk_rsa(pk),mbedtls_ctr_drbg_random,&drbg,2048,65537)!=0)goto done;
+    char dn[96];
+    snprintf(dn,sizeof(dn),"CN=OpenPak-Device-%02x%02x%02x%02x%02x%02x%02x%02x,O=OpenPak",
+             rnd[8],rnd[9],rnd[10],rnd[11],rnd[12],rnd[13],rnd[14],rnd[15]);
+    mbedtls_x509write_crt_set_version(&crt,MBEDTLS_X509_CRT_VERSION_3);
+    mbedtls_x509write_crt_set_md_alg(&crt,MBEDTLS_MD_SHA256);
+    mbedtls_x509write_crt_set_subject_key(&crt,&pk);
+    mbedtls_x509write_crt_set_issuer_key(&crt,&pk);
+    if(mbedtls_x509write_crt_set_subject_name(&crt,dn)!=0 ||
+       mbedtls_x509write_crt_set_issuer_name(&crt,dn)!=0 ||
+       mbedtls_x509write_crt_set_serial(&crt,&serial)!=0 ||
+       mbedtls_x509write_crt_set_validity(&crt,"20200101000000","20991231235959")!=0 ||
+       mbedtls_x509write_crt_set_basic_constraints(&crt,0,-1)!=0 ||
+       mbedtls_x509write_crt_set_key_usage(&crt,MBEDTLS_X509_KU_DIGITAL_SIGNATURE|MBEDTLS_X509_KU_KEY_ENCIPHERMENT)!=0)goto done;
+    if(mbedtls_x509write_crt_pem(&crt,cb,CLIENT_PEM_MAX,mbedtls_ctr_drbg_random,&drbg)!=0)goto done;
+    if(mbedtls_pk_write_key_pem(&pk,kb,CLIENT_PEM_MAX)!=0)goto done;
+    size_t cl=strlen((const char *)cb),kl=strlen((const char *)kb);
+    if(!cl || !kl || cl>=CLIENT_PEM_MAX || kl>=CLIENT_PEM_MAX)goto done;
+    *cert_out=cb;*cert_n=cl;*key_out=kb;*key_n=kl;
+    cb=NULL;kb=NULL;ok=true;
+done:
+    if(cb) { memset(cb,0,CLIENT_PEM_MAX);free(cb); }
+    if(kb) { memset(kb,0,CLIENT_PEM_MAX);free(kb); }
+    mbedtls_mpi_free(&serial);
+    mbedtls_x509write_crt_free(&crt);
+    mbedtls_pk_free(&pk);
+    mbedtls_ctr_drbg_free(&drbg);
+    if(csrng_ready)csrngExit();
+    return ok;
+}
+#endif
+
+// Per-console fallback client certificate for ssl_mitm when PRODINFO is blanked or rebuilt.
+// Generated once and persisted under /switch/openpak/system so DauthID stays stable across
+// Nintendo <-> OpenPak switches; only the active copy under /atmosphere/config/openpak is
+// removed when returning to Nintendo.
+static bool client_cert_install(void) {
+    if(!recover_file(CLIENT_CERT_SAVED) || !recover_file(CLIENT_KEY_SAVED) ||
+       !recover_file(CLIENT_CERT_LIVE) || !recover_file(CLIENT_KEY_LIVE))return false;
+    size_t cn=0,kn=0;
+    uint8_t *cert=read_file(CLIENT_CERT_SAVED,&cn,false);
+    uint8_t *key=read_file(CLIENT_KEY_SAVED,&kn,false);
+    bool have=pem_valid(cert,cn,"-----BEGIN CERTIFICATE-----") &&
+              (pem_valid(key,kn,"-----BEGIN PRIVATE KEY-----") || pem_valid(key,kn,"-----BEGIN RSA PRIVATE KEY-----"));
+    if(!have) {
+        free(cert);free(key);cert=NULL;key=NULL;cn=0;kn=0;
+        if(!client_cert_generate(&cert,&cn,&key,&kn))return false;
+        if(!replace_file(CLIENT_CERT_SAVED,cert,cn) || !replace_file(CLIENT_KEY_SAVED,key,kn)) {
+            memset(key,0,kn);free(cert);free(key);return false;
+        }
+    }
+    bool ok=replace_file(CLIENT_CERT_LIVE,cert,cn) && replace_file(CLIENT_KEY_LIVE,key,kn);
+    if(key)memset(key,0,kn);
+    free(cert);free(key);
+    return ok;
+}
+
+static bool client_cert_remove(void) {
+    return erase(CLIENT_CERT_LIVE) && erase(CLIENT_KEY_LIVE) &&
+           erase(CLIENT_CERT_DER) && erase(CLIENT_KEY_DER) && erase(CLIENT_CERT_P12);
+}
+
+// exosphere.ini's blank_prodinfo_emummc: kept for legacy v0.3.x upgrades. OpenPak v0.4.0+ leaves
+// exosphere.ini untouched and uses ssl_mitm's per-console fallback certificate when blanked.
 bool openpak_exosphere_blank(bool blank,char *err,int errlen) {
     static const char key[]="blank_prodinfo_emummc=";const size_t kl=sizeof(key)-1;
     const char want=blank?'1':'0';
@@ -771,8 +929,8 @@ bool openpak_system_install(char *err,int errlen) {
     if(!source||!ca)goto done;
     if(openpak_store_is_ours(source,sn,ca,cn)) { store=source;outn=sn;source=NULL; }
     else if(!openpak_store_replace(source,sn,ca,cn,&store,&outn))goto done;
-    failure="Could not clear blank_prodinfo_emummc in exosphere.ini";
-    if(!openpak_exosphere_blank(false,err,errlen))goto done;
+    failure="Could not prepare fallback client certificate";
+    if(!client_cert_install())goto done;
     failure="Could not back up system setup";
     // Our own overlay is never recorded as the file that was here first. Without this, a console
     // whose /switch/openpak/system folder was deleted while OpenPak was on would back the overlay
@@ -1024,7 +1182,8 @@ static bool system_remove(char *err,int errlen) {
         snprintf(err,errlen,"Could not recover interrupted system setup");return false;
     }
     if(!exists(STATE "/boot.original") && !exists(STATE "/boot.managed") && !exists(STATE "/boot.absent") &&
-       !exists(STATE "/certificate.original") && !exists(STATE "/certificate.absent"))return true;
+       !exists(STATE "/certificate.original") && !exists(STATE "/certificate.absent") &&
+       !exists(CLIENT_CERT_LIVE) && !exists(CLIENT_KEY_LIVE))return true;
     if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
        && !openpak_store_file_is_ours()) {
         snprintf(err,errlen,"Certificate overlay changed. Back it up and undo the other tool's changes before retrying Nintendo.");return false;
@@ -1048,7 +1207,13 @@ static bool system_remove(char *err,int errlen) {
     // It is no longer selected and an identical file can be reused on re-enable.
     const char *files[]={"boot.original","boot.absent","boot.managed","certificate.original","certificate.absent","certificate.managed"};
     for(size_t i=0;i<sizeof(files)/sizeof(files[0]);++i) { char p[256];snprintf(p,sizeof(p),STATE "/%s",files[i]);if(!erase(p)) { snprintf(err,errlen,"Restored system; could not remove backup metadata");return false; } }
-    return openpak_exosphere_blank(true,err,errlen);
+    if(!client_cert_remove()) { snprintf(err,errlen,"Restored system; could not remove fallback client certificate");return false; }
+    // Only restore exosphere.ini if an earlier v0.3.x build modified it; v0.4.0+ never edits it.
+    if(exists(STATE "/exosphere.previous")) {
+        if(!openpak_exosphere_blank(true,err,errlen))return false;
+        erase(STATE "/exosphere.previous");
+    }
+    return true;
 }
 bool openpak_system_remove(char *err,int errlen) {
     ksp_note[0]='\0';
@@ -1349,7 +1514,7 @@ SdCheck inspect_package(void) {
     if(!exists(OPENPAK_PACKAGE))return c;
     size_t n=0;
     uint8_t *p=read_file(OPENPAK_PACKAGE,&n,false);
-    bool current=p && fingerprint(p,n,"418fbfc44f25f36b5c6a4eef82f2125a561019c60bfd2b0df74f15672aca53b9");
+    bool current=p && fingerprint(p,n,"db777c954a2c40dffa39af3bb1e26270fe1bdddc4dd85b5d9eb3c60daa0d98ce");
     free(p);
     if(current) {
         c.level=CHECK_OK;c.detail="Matches the current OpenPak boot package.";c.advice="No change needed.";

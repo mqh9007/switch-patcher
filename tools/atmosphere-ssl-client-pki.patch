@@ -1,0 +1,982 @@
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
+index c91d448..af94e04 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
+@@ -872,7 +872,14 @@ namespace ams::sf::impl {
+                 }
+                 os::NativeHandle server_handle, client_handle;
+                 R_ABORT_UNLESS(sf::hipc::CreateSession(std::addressof(server_handle), std::addressof(client_handle)));
+-                R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
++                #if AMS_SF_MITM_SUPPORTED
++                if (auto fsrv = object.GetServiceObjectUnsafe()->GetMitmForwardService(); fsrv != nullptr && fsrv->own_handle && !serviceIsDomain(fsrv.get())) {
++                    R_ABORT_UNLESS(manager->RegisterMitmSession(server_handle, std::move(object), std::move(fsrv)));
++                } else
++                #endif
++                {
++                    R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
++                }
+                 response.move_handles[Index] = client_handle;
+             }
+ 
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
+index f1a7173..08b49fa 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
+@@ -27,6 +27,17 @@ namespace ams::sf::impl {
+             using BaseImpl = ImplTemplateBaseT<Interface, Base, ImplHolder, ImplGetter, Interface>;
+         public:
+             using BaseImpl::BaseImpl;
++            #if AMS_SF_MITM_SUPPORTED
++            virtual std::shared_ptr<::Service> GetMitmForwardService() const override {
++                if constexpr (std::derived_from<Base, ::ams::sf::IMitmServiceObject>) {
++                    auto *impl = ImplGetter::GetImplPointer(const_cast<ImplTemplateBase *>(this));
++                    if constexpr (std::derived_from<std::remove_pointer_t<decltype(impl)>, ::ams::sf::MitmServiceImplBase>) {
++                        return impl->GetForwardService();
++                    }
++                }
++                return nullptr;
++            }
++            #endif
+     };
+ 
+ }
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
+index a6fa1ce..99892be 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
+@@ -24,6 +24,9 @@ namespace ams::sf {
+     class IServiceObject : public ISharedObject {
+         public:
+             virtual ~IServiceObject() { /* ... */ }
++            #if AMS_SF_MITM_SUPPORTED
++            virtual std::shared_ptr<::Service> GetMitmForwardService() const { return nullptr; }
++            #endif
+     };
+ 
+     template<typename T>
+@@ -41,6 +44,7 @@ namespace ams::sf {
+                 sm::MitmProcessInfo m_client_info;
+             public:
+                 MitmServiceImplBase(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c) : m_forward_service(std::move(s)), m_client_info(c) { /* ... */ }
++                const std::shared_ptr<::Service> &GetForwardService() const { return m_forward_service; }
+         };
+ 
+         template<typename T>
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+index b106504..ed02181 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+@@ -118,6 +118,10 @@ Result smAtmosphereMitmClearFuture(SmServiceName name) {
+     return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65007);
+ }
+ 
++Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name) {
++    return _smAtmosphereCmdInServiceNameNoOut(name, srv, 65007);
++}
++
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *_out, SmServiceName name) {
+     struct {
+         u64 process_id;
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+index 778b07a..5a0a207 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+@@ -30,6 +30,7 @@ Result smAtmosphereMitmInstall(TipcService *fwd_srv, Handle *handle_out, Handle
+ Result smAtmosphereMitmUninstall(SmServiceName name);
+ Result smAtmosphereMitmDeclareFuture(SmServiceName name);
+ Result smAtmosphereMitmClearFuture(SmServiceName name);
++Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name);
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *info_out, SmServiceName name);
+ 
+ #ifdef __cplusplus
+diff --git a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+index 7efd46e..f43d5b0 100644
+--- a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
++++ b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+@@ -36,7 +36,9 @@ namespace ams::sm::mitm {
+     }
+ 
+     Result ClearFutureMitm(ServiceName name) {
+-        R_RETURN(smAtmosphereMitmClearFuture(impl::ConvertName(name)));
++        R_RETURN(impl::DoWithPerThreadSession([&](TipcService *srv) {
++            R_RETURN(smAtmosphereMitmClearFutureOnSession(srv, impl::ConvertName(name)));
++        }));
+     }
+ 
+     Result AcknowledgeSession(Service *out_service, MitmProcessInfo *out_info, ServiceName name) {
+diff --git a/stratosphere/ams_mitm/source/amsmitm_main.cpp b/stratosphere/ams_mitm/source/amsmitm_main.cpp
+index 9e05381..f6d5884 100644
+--- a/stratosphere/ams_mitm/source/amsmitm_main.cpp
++++ b/stratosphere/ams_mitm/source/amsmitm_main.cpp
+@@ -68,6 +68,18 @@ namespace ams {
+     }
+ 
+     void Main() {
++        /* OpenPak: hold all ssl / ssl:s clients in sm until ssl_mitm installs its mitm servers. */
++        {
++            auto Declare = [](sm::ServiceName name) {
++                const Result rc = sm::mitm::DeclareFutureMitm(name);
++                AMS_ABORT_UNLESS(R_SUCCEEDED(rc) || sm::ResultAlreadyRegistered::Includes(rc));
++            };
++            Declare(sm::ServiceName::Encode("ssl"));
++            if (hos::GetVersion() >= hos::Version_15_0_0) {
++                Declare(sm::ServiceName::Encode("ssl:s"));
++            }
++        }
++
+         /* Register "ams" port, use up its session. */
+         {
+             svc::Handle ams_port;
+diff --git a/stratosphere/ams_mitm/source/amsmitm_module_management.cpp b/stratosphere/ams_mitm/source/amsmitm_module_management.cpp
+index 29141d9..6525aad 100644
+--- a/stratosphere/ams_mitm/source/amsmitm_module_management.cpp
++++ b/stratosphere/ams_mitm/source/amsmitm_module_management.cpp
+@@ -24,6 +24,7 @@
+ #include "ns_mitm/nsmitm_module.hpp"
+ #include "dns_mitm/dnsmitm_module.hpp"
+ #include "bsd_mitm/bsdmitm_module.hpp"
++#include "ssl_mitm/sslmitm_module.hpp"
+ #include "sysupdater/sysupdater_module.hpp"
+ #include "mitm_pm/mitm_pm_module.hpp"
+ 
+@@ -39,6 +40,7 @@ namespace ams::mitm {
+             ModuleId_NsMitm,
+             ModuleId_DnsMitm,
+             ModuleId_BsdMitm,
++            ModuleId_SslMitm,
+             ModuleId_Sysupdater,
+             ModuleId_PmService,
+ 
+@@ -74,6 +76,7 @@ namespace ams::mitm {
+             GetModuleDefinition<ns::MitmModule>(),
+             GetModuleDefinition<socket::resolver::MitmModule>(),
+             GetModuleDefinition<bsd::MitmModule>(),
++            GetModuleDefinition<ssl::MitmModule>(),
+             GetModuleDefinition<sysupdater::MitmModule>(),
+             GetModuleDefinition<pm::MitmModule>(),
+         };
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.c b/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.c
+new file mode 100644
+index 0000000..7ce0ff6
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.c
+@@ -0,0 +1,76 @@
++/*
++ * ssl / ssl:s command forwarders for OpenPak's destination-gated client-PKI mitm.
++ */
++#include "ssl_shim.h"
++#include <stratosphere/sf/sf_mitm_dispatch.h>
++
++Result sslCreateContextFwd(Service *s, u32 cmd_id, u32 ssl_version, u64 process_id, Service *out_ctx) {
++    const struct {
++        u32 ssl_version;
++        u32 pad;
++        u64 pid_placeholder;
++    } in = { ssl_version, 0, process_id };
++
++    return serviceMitmDispatchIn(s, cmd_id, in,
++        .in_send_pid     = true,
++        .override_pid    = process_id,
++        .out_num_objects = 1,
++        .out_objects     = out_ctx,
++    );
++}
++
++Result sslContextCreateConnectionFwd(Service *s, u32 cmd_id, Service *out_conn) {
++    return serviceMitmDispatch(s, cmd_id,
++        .out_num_objects = 1,
++        .out_objects     = out_conn,
++    );
++}
++
++Result sslContextRegisterInternalPkiFwd(Service *s, u32 internal_pki, u64 *out_id) {
++    u64 id = 0;
++    Result rc = serviceMitmDispatchInOut(s, 8, internal_pki, id);
++    if (R_SUCCEEDED(rc) && out_id != NULL) {
++        *out_id = id;
++    }
++    return rc;
++}
++
++Result sslContextImportClientCertKeyPkiFwd(Service *s, u32 format, const void *cert, size_t cert_size, const void *key, size_t key_size, u64 *out_id) {
++    u64 id = 0;
++    Result rc = serviceMitmDispatchInOut(s, 12, format, id,
++        .buffer_attrs = {
++            SfBufferAttr_HipcMapAlias | SfBufferAttr_In,
++            SfBufferAttr_HipcMapAlias | SfBufferAttr_In,
++        },
++        .buffers = {
++            { cert, cert_size },
++            { key,  key_size  },
++        },
++    );
++    if (R_SUCCEEDED(rc) && out_id != NULL) {
++        *out_id = id;
++    }
++    return rc;
++}
++
++Result sslContextImportClientPkiFwd(Service *s, const void *pkcs12, size_t pkcs12_size, const char *pw, size_t pw_size, u64 *out_id) {
++    u64 id = 0;
++    Result rc = serviceMitmDispatchOut(s, 5, id,
++        .buffer_attrs = {
++            SfBufferAttr_HipcMapAlias | SfBufferAttr_In,
++            SfBufferAttr_HipcMapAlias | SfBufferAttr_In,
++        },
++        .buffers = {
++            { pkcs12, pkcs12_size },
++            { pw,     pw_size     },
++        },
++    );
++    if (R_SUCCEEDED(rc) && out_id != NULL) {
++        *out_id = id;
++    }
++    return rc;
++}
++
++Result sslContextRemovePkiFwd(Service *s, u64 id) {
++    return serviceMitmDispatchIn(s, 6, id);
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.h b/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.h
+new file mode 100644
+index 0000000..5e575e9
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/ssl_shim.h
+@@ -0,0 +1,21 @@
++/**
++ * @file ssl_shim.h
++ * @brief ssl / ssl:s command forwarders for OpenPak's destination-gated client-PKI mitm.
++ */
++#pragma once
++#include <switch.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++Result sslCreateContextFwd(Service *s, u32 cmd_id, u32 ssl_version, u64 process_id, Service *out_ctx);
++Result sslContextCreateConnectionFwd(Service *s, u32 cmd_id, Service *out_conn);
++Result sslContextRegisterInternalPkiFwd(Service *s, u32 internal_pki, u64 *out_id);
++Result sslContextImportClientCertKeyPkiFwd(Service *s, u32 format, const void *cert, size_t cert_size, const void *key, size_t key_size, u64 *out_id);
++Result sslContextImportClientPkiFwd(Service *s, const void *pkcs12, size_t pkcs12_size, const char *pw, size_t pw_size, u64 *out_id);
++Result sslContextRemovePkiFwd(Service *s, u64 id);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.cpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.cpp
+new file mode 100644
+index 0000000..0c80bf9
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.cpp
+@@ -0,0 +1,257 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#include <stratosphere.hpp>
++#include <cstdarg>
++#include <cstdio>
++#include "../amsmitm_fs_utils.hpp"
++#include "../amsmitm_initialization.hpp"
++#include "../dns_mitm/dnsmitm_host_redirection.hpp"
++#include "sslmitm_cert.hpp"
++#include "ssl_shim.h"
++
++namespace ams::mitm::ssl {
++
++    namespace {
++
++        constexpr const char PemCertPath[]   = "/config/openpak/ssl_client.pem";
++        constexpr const char PemKeyPath[]    = "/config/openpak/ssl_client_key.pem";
++        constexpr const char DerCertPath[]   = "/config/openpak/ssl_client.der";
++        constexpr const char DerKeyPath[]    = "/config/openpak/ssl_client_key.der";
++        constexpr const char P12Path[]       = "/config/openpak/ssl_client.p12";
++        constexpr const char DebugFlagPath[] = "/config/openpak/ssl_mitm_debug";
++        constexpr const char LogPath[]       = "/logs/openpak_ssl_mitm.log";
++
++        constexpr size_t MaxCertBytes = 8_KB;
++        constexpr s64 MaxLogBytes     = 64_KB;
++
++        enum class FallbackMode {
++            None,
++            PemCertKey,
++            DerCertKey,
++            Pkcs12,
++        };
++
++        constinit FallbackMode g_mode = FallbackMode::None;
++        constinit os::SdkMutex g_init_lock;
++        constinit bool g_fallback_initialized = false;
++        constinit std::atomic<bool> g_fallback_known_absent{false};
++        constinit u8 g_cert_buf[MaxCertBytes];
++        constinit size_t g_cert_size = 0;
++        constinit u8 g_key_buf[MaxCertBytes];
++        constinit size_t g_key_size = 0;
++
++        constinit os::SdkMutex g_log_lock;
++        constinit s64 g_log_offset = 0;
++        constinit bool g_log_ready = false;
++        constinit std::atomic<bool> g_log_enabled{true};
++        constinit char g_early_log[4_KB];
++        constinit size_t g_early_log_len = 0;
++
++        bool IsPemBuffer(const u8 *buf, size_t size) {
++            constexpr const char Prefix[] = "-----BEGIN ";
++            constexpr size_t PrefixLen = sizeof(Prefix) - 1;
++            return size >= PrefixLen && std::memcmp(buf, Prefix, PrefixLen) == 0;
++        }
++
++        bool SdFileExists(const char *path) {
++            ::FsFile file;
++            if (R_FAILED(mitm::fs::OpenAtmosphereSdFile(std::addressof(file), path, ams::fs::OpenMode_Read))) {
++                return false;
++            }
++            ::fsFileClose(std::addressof(file));
++            return true;
++        }
++
++        bool ReadSmallFile(const char *path, u8 *out_buf, size_t max_size, size_t *out_size) {
++            ::FsFile file;
++            if (R_FAILED(mitm::fs::OpenAtmosphereSdFile(std::addressof(file), path, ams::fs::OpenMode_Read))) {
++                return false;
++            }
++            ON_SCOPE_EXIT { ::fsFileClose(std::addressof(file)); };
++
++            s64 size = 0;
++            if (R_FAILED(::fsFileGetSize(std::addressof(file), std::addressof(size))) || size <= 0 || size > static_cast<s64>(max_size)) {
++                return false;
++            }
++
++            u64 read = 0;
++            if (R_FAILED(::fsFileRead(std::addressof(file), 0, out_buf, static_cast<u64>(size), ::FsReadOption_None, std::addressof(read))) || read != static_cast<u64>(size)) {
++                return false;
++            }
++
++            *out_size = static_cast<size_t>(size);
++            return true;
++        }
++
++        void InitLogFile() {
++            const bool want_log = SdFileExists(DebugFlagPath);
++            std::scoped_lock lk(g_log_lock);
++            if (!want_log) {
++                g_log_enabled.store(false, std::memory_order_release);
++                g_early_log_len = 0;
++                return;
++            }
++            R_DISCARD(mitm::fs::CreateAtmosphereSdDirectory("/logs"));
++            R_DISCARD(mitm::fs::DeleteAtmosphereSdFile(LogPath));
++            if (R_SUCCEEDED(mitm::fs::CreateAtmosphereSdFile(LogPath, 0, ams::fs::CreateOption_None))) {
++                g_log_offset = 0;
++                g_log_ready = true;
++                if (g_early_log_len > 0) {
++                    ::FsFile file;
++                    if (R_SUCCEEDED(mitm::fs::OpenAtmosphereSdFile(std::addressof(file), LogPath, ams::fs::OpenMode_Write | ams::fs::OpenMode_AllowAppend))) {
++                        ON_SCOPE_EXIT { ::fsFileClose(std::addressof(file)); };
++                        if (R_SUCCEEDED(::fsFileWrite(std::addressof(file), 0, g_early_log, g_early_log_len, ::FsWriteOption_Flush))) {
++                            g_log_offset = static_cast<s64>(g_early_log_len);
++                        }
++                    }
++                    g_early_log_len = 0;
++                }
++            }
++        }
++
++    }
++
++    void EnsureFallbackLoaded() {
++        mitm::WaitInitialized();
++        std::scoped_lock lk(g_init_lock);
++        if (g_fallback_initialized) {
++            return;
++        }
++        g_fallback_initialized = true;
++
++        InitLogFile();
++
++        if (ReadSmallFile(PemCertPath, g_cert_buf, sizeof(g_cert_buf), std::addressof(g_cert_size)) &&
++            ReadSmallFile(PemKeyPath, g_key_buf, sizeof(g_key_buf), std::addressof(g_key_size))) {
++            g_mode = IsPemBuffer(g_cert_buf, g_cert_size) ? FallbackMode::PemCertKey : FallbackMode::DerCertKey;
++            LogEvent("[INIT] loaded %s cert (%zu B) + key (%zu B)\n", GetFallbackModeName(), g_cert_size, g_key_size);
++            return;
++        }
++
++        if (ReadSmallFile(DerCertPath, g_cert_buf, sizeof(g_cert_buf), std::addressof(g_cert_size)) &&
++            ReadSmallFile(DerKeyPath, g_key_buf, sizeof(g_key_buf), std::addressof(g_key_size))) {
++            g_mode = FallbackMode::DerCertKey;
++            LogEvent("[INIT] loaded der cert (%zu B) + key (%zu B)\n", g_cert_size, g_key_size);
++            return;
++        }
++
++        if (ReadSmallFile(P12Path, g_cert_buf, sizeof(g_cert_buf), std::addressof(g_cert_size))) {
++            g_key_size = 0;
++            g_mode = FallbackMode::Pkcs12;
++            LogEvent("[INIT] loaded PKCS12 (%zu B)\n", g_cert_size);
++            return;
++        }
++
++        g_mode = FallbackMode::None;
++        g_fallback_known_absent.store(true, std::memory_order_release);
++        LogEvent("[INIT] no fallback cert on SD; ssl_mitm inactive\n");
++    }
++
++    bool HasFallbackCert() {
++        return g_mode != FallbackMode::None;
++    }
++
++    bool IsFallbackKnownAbsent() {
++        return g_fallback_known_absent.load(std::memory_order_acquire);
++    }
++
++    const char *GetFallbackModeName() {
++        switch (g_mode) {
++            case FallbackMode::PemCertKey: return "pem";
++            case FallbackMode::DerCertKey: return "der";
++            case FallbackMode::Pkcs12:     return "p12";
++            default:                       return "none";
++        }
++    }
++
++    Result ImportFallbackClientPki(Service *ctx_srv, u64 *out_id) {
++        switch (g_mode) {
++            case FallbackMode::PemCertKey:
++                R_RETURN(sslContextImportClientCertKeyPkiFwd(ctx_srv, SslCertificateFormat_Pem, g_cert_buf, g_cert_size, g_key_buf, g_key_size, out_id));
++            case FallbackMode::DerCertKey:
++                R_RETURN(sslContextImportClientCertKeyPkiFwd(ctx_srv, SslCertificateFormat_Der, g_cert_buf, g_cert_size, g_key_buf, g_key_size, out_id));
++            case FallbackMode::Pkcs12:
++                R_RETURN(sslContextImportClientPkiFwd(ctx_srv, g_cert_buf, g_cert_size, nullptr, 0, out_id));
++            default:
++                R_THROW(Result(MAKERESULT(123, 11)));
++        }
++    }
++
++    bool IsAllowedOpenPakHost(const char *hostname) {
++        if (hostname == nullptr || hostname[0] == '\0') {
++            return false;
++        }
++
++        char lower[0x100];
++        size_t i = 0;
++        for (; i + 1 < sizeof(lower) && hostname[i] != '\0'; ++i) {
++            const char c = hostname[i];
++            lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
++        }
++        if (hostname[i] != '\0') {
++            return false;
++        }
++        lower[i] = '\0';
++
++        ams::socket::InAddrT addr = 0;
++        if (!socket::resolver::GetRedirectedHostByName(std::addressof(addr), lower)) {
++            return false;
++        }
++
++        /* Reject 0.0.0.0 and 127.0.0.0/8 (dns_mitm blackhole rules). */
++        const u8 first_octet = static_cast<u8>(addr & 0xFFu);
++        if (addr == 0 || first_octet == 127) {
++            return false;
++        }
++
++        return true;
++    }
++
++    void LogEvent(const char *fmt, ...) {
++        if (!g_log_enabled.load(std::memory_order_acquire)) {
++            return;
++        }
++
++        std::scoped_lock lk(g_log_lock);
++        if (!g_log_enabled.load(std::memory_order_relaxed)) {
++            return;
++        }
++
++        char line[256];
++        va_list args;
++        va_start(args, fmt);
++        const int len = std::vsnprintf(line, sizeof(line), fmt, args);
++        va_end(args);
++        if (len <= 0) {
++            return;
++        }
++
++        const size_t write_len = static_cast<size_t>(len) < sizeof(line) ? static_cast<size_t>(len) : sizeof(line) - 1;
++        if (!g_log_ready) {
++            if (g_early_log_len + write_len <= sizeof(g_early_log)) {
++                std::memcpy(g_early_log + g_early_log_len, line, write_len);
++                g_early_log_len += write_len;
++            }
++            return;
++        }
++        if (g_log_offset >= MaxLogBytes) {
++            return;
++        }
++
++        ::FsFile file;
++        if (R_FAILED(mitm::fs::OpenAtmosphereSdFile(std::addressof(file), LogPath, ams::fs::OpenMode_Write | ams::fs::OpenMode_AllowAppend))) {
++            return;
++        }
++        ON_SCOPE_EXIT { ::fsFileClose(std::addressof(file)); };
++
++        if (R_SUCCEEDED(::fsFileWrite(std::addressof(file), g_log_offset, line, write_len, ::FsWriteOption_Flush))) {
++            g_log_offset += static_cast<s64>(write_len);
++        }
++    }
++
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.hpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.hpp
+new file mode 100644
+index 0000000..be7d0f4
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_cert.hpp
+@@ -0,0 +1,23 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#pragma once
++#include <stratosphere.hpp>
++
++namespace ams::mitm::ssl {
++
++    void EnsureFallbackLoaded();
++    bool HasFallbackCert();
++    bool IsFallbackKnownAbsent();
++    const char *GetFallbackModeName();
++
++    Result ImportFallbackClientPki(Service *ctx_srv, u64 *out_id);
++    bool IsAllowedOpenPakHost(const char *hostname);
++
++    void LogEvent(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp
+new file mode 100644
+index 0000000..5602a27
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp
+@@ -0,0 +1,126 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#include <stratosphere.hpp>
++#include "../amsmitm_initialization.hpp"
++#include "sslmitm_module.hpp"
++#include "sslmitm_service.hpp"
++#include "sslmitm_cert.hpp"
++
++namespace ams::mitm::ssl {
++
++    namespace {
++
++        enum PortIndex {
++            PortIndex_Mitm,
++            PortIndex_Count,
++        };
++
++        constexpr sm::ServiceName SslMitmServiceName       = sm::ServiceName::Encode("ssl");
++        constexpr sm::ServiceName SslSystemMitmServiceName = sm::ServiceName::Encode("ssl:s");
++
++        /* Use two independent ServerManagers on independent threads so RegisterMitmServer("ssl")
++         * and RegisterMitmServer("ssl:s") each immediately enter LoopProcess() with zero sm ABBA deadlock. */
++        constexpr size_t MaxSessionsPerPort = 32;
++
++        struct ServerOptions {
++            static constexpr size_t PointerBufferSize   = 0x1000;
++            static constexpr size_t MaxDomains          = 32;
++            static constexpr size_t MaxDomainObjects    = 192;
++            static constexpr bool CanDeferInvokeRequest = sf::hipc::DefaultServerManagerOptions::CanDeferInvokeRequest;
++            static constexpr bool CanManageMitmServers  = true;
++        };
++
++        class ServerManager final : public sf::hipc::ServerManager<PortIndex_Count, ServerOptions, MaxSessionsPerPort> {
++            private:
++                const char *m_port_label;
++            private:
++                virtual Result OnNeedsToAccept(int port_index, Server *server) override;
++            public:
++                constexpr explicit ServerManager(const char *label) : m_port_label(label) { /* ... */ }
++        };
++
++        ServerManager g_ssl_manager("ssl");
++        ServerManager g_ssls_manager("ssl:s");
++
++        Result ServerManager::OnNeedsToAccept(int port_index, Server *server) {
++            std::shared_ptr<::Service> fsrv;
++            sm::MitmProcessInfo client_info;
++            server->AcknowledgeMitmSession(std::addressof(fsrv), std::addressof(client_info));
++
++            switch (port_index) {
++                case PortIndex_Mitm:
++                    LogEvent("[MITM] pid=%016lx port=%s\n", client_info.program_id.value, m_port_label);
++                    R_RETURN(this->AcceptMitmImpl(server, sf::CreateSharedObjectEmplaced<ISslMitm, SslMitmService>(decltype(fsrv)(fsrv), client_info), fsrv));
++                AMS_UNREACHABLE_DEFAULT_CASE();
++            }
++        }
++
++        constexpr size_t ThreadsPerPort  = 8;
++        constexpr size_t ExtraPerPort    = ThreadsPerPort - 1;
++        constexpr size_t ThreadStackSize = mitm::ModuleTraits<ssl::MitmModule>::StackSize;
++
++        alignas(os::MemoryPageSize) u8 g_ssl_extra_stacks[ExtraPerPort][ThreadStackSize];
++        os::ThreadType g_ssl_extra_threads[ExtraPerPort];
++
++        alignas(os::MemoryPageSize) u8 g_ssls_main_stack[ThreadStackSize];
++        os::ThreadType g_ssls_main_thread;
++        alignas(os::MemoryPageSize) u8 g_ssls_extra_stacks[ExtraPerPort][ThreadStackSize];
++        os::ThreadType g_ssls_extra_threads[ExtraPerPort];
++
++        alignas(os::MemoryPageSize) u8 g_loader_stack[0x2000];
++        os::ThreadType g_loader_thread;
++
++        void LoopManager(void *arg) {
++            static_cast<ServerManager *>(arg)->LoopProcess();
++        }
++
++        void StartWorkersAndLoop(ServerManager *mgr, os::ThreadType *extra_threads, u8 (*extra_stacks)[ThreadStackSize]) {
++            const s32 priority = os::GetThreadCurrentPriority(os::GetCurrentThread());
++            for (size_t i = 0; i < ExtraPerPort; i++) {
++                R_ABORT_UNLESS(os::CreateThread(extra_threads + i, LoopManager, mgr, extra_stacks[i], ThreadStackSize, priority));
++                os::StartThread(extra_threads + i);
++            }
++            mgr->LoopProcess();
++            for (size_t i = 0; i < ExtraPerPort; i++) {
++                os::WaitThread(extra_threads + i);
++            }
++        }
++
++        void SslSystemThreadFunc(void *) {
++            LogEvent("[BOOT] waiting RegisterMitmServer(ssl:s)\n");
++            R_ABORT_UNLESS((g_ssls_manager.RegisterMitmServer<SslMitmService>(PortIndex_Mitm, SslSystemMitmServiceName)));
++            LogEvent("[BOOT] RegisterMitmServer(ssl:s) OK\n");
++            StartWorkersAndLoop(std::addressof(g_ssls_manager), g_ssls_extra_threads, g_ssls_extra_stacks);
++        }
++
++        void CertLoaderThreadFunc(void *) {
++            EnsureFallbackLoaded();
++        }
++
++    }
++
++    void MitmModule::ThreadFunction(void *) {
++        const s32 priority = os::GetThreadCurrentPriority(os::GetCurrentThread());
++
++        /* Load fallback cert in background as soon as SD finishes mounting (never inside ShouldMitm). */
++        R_ABORT_UNLESS(os::CreateThread(std::addressof(g_loader_thread), CertLoaderThreadFunc, nullptr, g_loader_stack, sizeof(g_loader_stack), priority));
++        os::StartThread(std::addressof(g_loader_thread));
++
++        /* Spawn independent ssl:s thread BEFORE registering ssl so neither can block the other in sm. */
++        if (hos::GetVersion() >= hos::Version_15_0_0) {
++            R_ABORT_UNLESS(os::CreateThread(std::addressof(g_ssls_main_thread), SslSystemThreadFunc, nullptr, g_ssls_main_stack, sizeof(g_ssls_main_stack), priority));
++            os::StartThread(std::addressof(g_ssls_main_thread));
++        }
++
++        LogEvent("[BOOT] waiting RegisterMitmServer(ssl)\n");
++        R_ABORT_UNLESS((g_ssl_manager.RegisterMitmServer<SslMitmService>(PortIndex_Mitm, SslMitmServiceName)));
++        LogEvent("[BOOT] RegisterMitmServer(ssl) OK\n");
++        StartWorkersAndLoop(std::addressof(g_ssl_manager), g_ssl_extra_threads, g_ssl_extra_stacks);
++    }
++
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.hpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.hpp
+new file mode 100644
+index 0000000..06a8811
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.hpp
+@@ -0,0 +1,16 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#pragma once
++#include <stratosphere.hpp>
++#include "../amsmitm_module.hpp"
++
++namespace ams::mitm::ssl {
++
++    DEFINE_MITM_MODULE_CLASS(0x3000, AMS_GET_SYSTEM_THREAD_PRIORITY(socket, ResolverIpcServer) - 1);
++
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.cpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.cpp
+new file mode 100644
+index 0000000..768a2f1
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.cpp
+@@ -0,0 +1,154 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#include <stratosphere.hpp>
++#include "sslmitm_service.hpp"
++#include "ssl_shim.h"
++
++namespace ams::mitm::ssl {
++
++    namespace {
++
++        constexpr u64 SyntheticPkiId = 0x4F504B0000000001ULL;
++        constexpr u32 InternalPkiDeviceClientCertDefault = 1;
++
++        /* 2123-0011 = Module 123 (SSL), Description 11 (InternalError). */
++        constexpr Result ResultSslInternalError() {
++            return Result(MAKERESULT(123, 11));
++        }
++
++    }
++
++    Result SslConnectionMitmService::SetHostName(const sf::InBuffer &host) {
++        const size_t n = std::min(host.GetSize(), sizeof(m_hostname) - 1);
++        if (n > 0 && host.GetPointer() != nullptr) {
++            std::memcpy(m_hostname, host.GetPointer(), n);
++        }
++        m_hostname[n] = '\0';
++        R_THROW(sm::mitm::ResultShouldForwardToSession());
++    }
++
++    Result SslConnectionMitmService::EnsureDestinationAllowedAndImported() {
++        std::scoped_lock lk(m_ctx_state->lock);
++
++        if (!m_ctx_state->deferred_client_pki) {
++            R_SUCCEED();
++        }
++
++        if (!IsAllowedOpenPakHost(m_hostname)) {
++            LogEvent("[DENY] pid=%016lx host=%s\n", m_ctx_state->program_id, m_hostname[0] ? m_hostname : "<empty>");
++            R_THROW(ResultSslInternalError());
++        }
++
++        if (!m_ctx_state->fallback_imported) {
++            u64 imported_id = 0;
++            const Result rc = ImportFallbackClientPki(m_ctx_state->ctx_service.get(), std::addressof(imported_id));
++            LogEvent("[IMPORT] pid=%016lx host=%s mode=%s rc=%08x id=%016lx\n",
++                     m_ctx_state->program_id, m_hostname, GetFallbackModeName(), rc.GetValue(), imported_id);
++            R_TRY(rc);
++            m_ctx_state->fallback_imported = true;
++            m_ctx_state->real_pki_id = imported_id;
++        }
++
++        if (!m_logged_allow) {
++            m_logged_allow = true;
++            LogEvent("[ALLOW] pid=%016lx host=%s\n", m_ctx_state->program_id, m_hostname);
++        }
++
++        R_SUCCEED();
++    }
++
++    Result SslConnectionMitmService::DoHandshake() {
++        R_TRY(this->EnsureDestinationAllowedAndImported());
++        R_THROW(sm::mitm::ResultShouldForwardToSession());
++    }
++
++    Result SslConnectionMitmService::DoHandshakeGetServerCert(sf::Out<u32> out_size, sf::Out<u32> out_total_certs, const sf::OutBuffer &out_cert_buf) {
++        AMS_UNUSED(out_size, out_total_certs, out_cert_buf);
++        R_TRY(this->EnsureDestinationAllowedAndImported());
++        R_THROW(sm::mitm::ResultShouldForwardToSession());
++    }
++
++    Result SslContextMitmService::CreateConnectionImpl(u32 cmd_id, sf::Out<sf::SharedPointer<ISslConnectionMitm>> out) {
++        std::shared_ptr<::Service> conn_srv = sf::hipc::ServerSession::CreateForwardService();
++        R_TRY(sslContextCreateConnectionFwd(m_forward_service.get(), cmd_id, conn_srv.get()));
++        const sf::cmif::DomainObjectId target_object_id{serviceGetObjectId(conn_srv.get())};
++
++        out.SetValue(sf::CreateSharedObjectEmplaced<ISslConnectionMitm, SslConnectionMitmService>(std::move(conn_srv), m_client_info, m_state), target_object_id);
++        R_SUCCEED();
++    }
++
++    Result SslContextMitmService::CreateConnection(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out) {
++        R_RETURN(this->CreateConnectionImpl(2, out));
++    }
++
++    Result SslContextMitmService::CreateConnectionEx(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out) {
++        R_RETURN(this->CreateConnectionImpl(14, out));
++    }
++
++    Result SslContextMitmService::CreateConnectionForSystem(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out) {
++        R_RETURN(this->CreateConnectionImpl(100, out));
++    }
++
++    Result SslContextMitmService::RegisterInternalPki(u32 internal_pki, sf::Out<u64> out_id) {
++        EnsureFallbackLoaded();
++        u64 real_id = 0;
++        const Result rc = sslContextRegisterInternalPkiFwd(m_forward_service.get(), internal_pki, std::addressof(real_id));
++        if (R_SUCCEEDED(rc)) {
++            out_id.SetValue(real_id);
++            LogEvent("[REG] pid=%016lx pki=%u real=OK id=%016lx\n", m_client_info.program_id.value, internal_pki, real_id);
++            R_SUCCEED();
++        }
++
++        if (internal_pki == InternalPkiDeviceClientCertDefault && HasFallbackCert()) {
++            std::scoped_lock lk(m_state->lock);
++            m_state->deferred_client_pki = true;
++            out_id.SetValue(SyntheticPkiId);
++            LogEvent("[REG] pid=%016lx pki=%u real=%08x -> DEFERRED\n", m_client_info.program_id.value, internal_pki, rc.GetValue());
++            R_SUCCEED();
++        }
++
++        LogEvent("[REG] pid=%016lx pki=%u real=%08x -> FAIL\n", m_client_info.program_id.value, internal_pki, rc.GetValue());
++        R_RETURN(rc);
++    }
++
++    Result SslContextMitmService::RemovePki(u64 pki_id) {
++        if (pki_id == SyntheticPkiId) {
++            std::scoped_lock lk(m_state->lock);
++            if (m_state->fallback_imported) {
++                R_DISCARD(sslContextRemovePkiFwd(m_forward_service.get(), m_state->real_pki_id));
++                m_state->fallback_imported = false;
++                m_state->real_pki_id = 0;
++            }
++            m_state->deferred_client_pki = false;
++            R_SUCCEED();
++        }
++        R_THROW(sm::mitm::ResultShouldForwardToSession());
++    }
++
++    Result SslMitmService::CreateContextImpl(u32 cmd_id, u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out) {
++        std::shared_ptr<::Service> ctx_srv = sf::hipc::ServerSession::CreateForwardService();
++        R_TRY(sslCreateContextFwd(m_forward_service.get(), cmd_id, ssl_version, client_pid.GetValue().value, ctx_srv.get()));
++        const sf::cmif::DomainObjectId target_object_id{serviceGetObjectId(ctx_srv.get())};
++        if (mitm::IsInitialized()) {
++            EnsureFallbackLoaded();
++            LogEvent("[CTX] pid=%016lx cmd=%u ver=%x\n", m_client_info.program_id.value, cmd_id, ssl_version);
++        }
++
++        out.SetValue(sf::CreateSharedObjectEmplaced<ISslContextMitm, SslContextMitmService>(std::move(ctx_srv), m_client_info, m_forward_service), target_object_id);
++        R_SUCCEED();
++    }
++
++    Result SslMitmService::CreateContext(u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out) {
++        R_RETURN(this->CreateContextImpl(0, ssl_version, client_pid, out));
++    }
++
++    Result SslMitmService::CreateContextForSystem(u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out) {
++        R_RETURN(this->CreateContextImpl(100, ssl_version, client_pid, out));
++    }
++
++}
+diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp
+new file mode 100644
+index 0000000..6d43dd8
+--- /dev/null
++++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp
+@@ -0,0 +1,104 @@
++/*
++ * Copyright (c) Atmosphère-NX
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ */
++#pragma once
++#include <stratosphere.hpp>
++#include "../amsmitm_initialization.hpp"
++#include "sslmitm_cert.hpp"
++
++#define AMS_SSL_CONNECTION_MITM_INTERFACE_INFO(C, H)                                                                                                                                      \
++    AMS_SF_METHOD_INFO(C, H, 1, Result, SetHostName,              (const sf::InBuffer &host),                                                              (host))                        \
++    AMS_SF_METHOD_INFO(C, H, 8, Result, DoHandshake,              (),                                                                                      ())                            \
++    AMS_SF_METHOD_INFO(C, H, 9, Result, DoHandshakeGetServerCert, (sf::Out<u32> out_size, sf::Out<u32> out_total_certs, const sf::OutBuffer &out_cert_buf), (out_size, out_total_certs, out_cert_buf))
++
++AMS_SF_DEFINE_MITM_INTERFACE(ams::mitm::ssl, ISslConnectionMitm, AMS_SSL_CONNECTION_MITM_INTERFACE_INFO, 0x4F504B43)
++
++#define AMS_SSL_CONTEXT_MITM_INTERFACE_INFO(C, H)                                                                                                                                             \
++    AMS_SF_METHOD_INFO(C, H,   2, Result, CreateConnection,          (sf::Out<sf::SharedPointer<ams::mitm::ssl::ISslConnectionMitm>> out), (out))                                             \
++    AMS_SF_METHOD_INFO(C, H,   6, Result, RemovePki,                 (u64 pki_id),                                                         (pki_id))                                          \
++    AMS_SF_METHOD_INFO(C, H,   8, Result, RegisterInternalPki,       (u32 internal_pki, sf::Out<u64> out_id),                              (internal_pki, out_id))                            \
++    AMS_SF_METHOD_INFO(C, H,  14, Result, CreateConnectionEx,        (sf::Out<sf::SharedPointer<ams::mitm::ssl::ISslConnectionMitm>> out), (out))                                             \
++    AMS_SF_METHOD_INFO(C, H, 100, Result, CreateConnectionForSystem, (sf::Out<sf::SharedPointer<ams::mitm::ssl::ISslConnectionMitm>> out), (out), hos::Version_15_0_0)
++
++AMS_SF_DEFINE_MITM_INTERFACE(ams::mitm::ssl, ISslContextMitm, AMS_SSL_CONTEXT_MITM_INTERFACE_INFO, 0x4F504B42)
++
++#define AMS_SSL_SERVICE_MITM_INTERFACE_INFO(C, H)                                                                                                                                                                               \
++    AMS_SF_METHOD_INFO(C, H,   0, Result, CreateContext,          (u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ams::mitm::ssl::ISslContextMitm>> out), (ssl_version, client_pid, out))    \
++    AMS_SF_METHOD_INFO(C, H, 100, Result, CreateContextForSystem, (u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ams::mitm::ssl::ISslContextMitm>> out), (ssl_version, client_pid, out), hos::Version_15_0_0)
++
++AMS_SF_DEFINE_MITM_INTERFACE(ams::mitm::ssl, ISslMitm, AMS_SSL_SERVICE_MITM_INTERFACE_INFO, 0x4F504B41)
++
++namespace ams::mitm::ssl {
++
++    struct SslContextState {
++        os::SdkMutex lock;
++        std::shared_ptr<::Service> root_session;
++        std::shared_ptr<::Service> ctx_service;
++        u64 program_id = 0;
++        bool deferred_client_pki = false;
++        bool fallback_imported = false;
++        u64 real_pki_id = 0;
++    };
++
++    class SslConnectionMitmService : public sf::MitmServiceImplBase {
++        private:
++            std::shared_ptr<SslContextState> m_ctx_state;
++            char m_hostname[0x100] = {};
++            bool m_logged_allow = false;
++        private:
++            Result EnsureDestinationAllowedAndImported();
++        public:
++            SslConnectionMitmService(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c, std::shared_ptr<SslContextState> ctx_state)
++                : MitmServiceImplBase(std::move(s), c), m_ctx_state(std::move(ctx_state)) { /* ... */ }
++        public:
++            Result SetHostName(const sf::InBuffer &host);
++            Result DoHandshake();
++            Result DoHandshakeGetServerCert(sf::Out<u32> out_size, sf::Out<u32> out_total_certs, const sf::OutBuffer &out_cert_buf);
++    };
++    static_assert(IsISslConnectionMitm<SslConnectionMitmService>);
++
++    class SslContextMitmService : public sf::MitmServiceImplBase {
++        private:
++            std::shared_ptr<SslContextState> m_state;
++        private:
++            Result CreateConnectionImpl(u32 cmd_id, sf::Out<sf::SharedPointer<ISslConnectionMitm>> out);
++        public:
++            SslContextMitmService(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c, std::shared_ptr<::Service> root_session)
++                : MitmServiceImplBase(std::move(s), c), m_state(std::make_shared<SslContextState>()) {
++                m_state->root_session = std::move(root_session);
++                m_state->ctx_service  = m_forward_service;
++                m_state->program_id   = c.program_id.value;
++            }
++        public:
++            Result CreateConnection(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out);
++            Result RemovePki(u64 pki_id);
++            Result RegisterInternalPki(u32 internal_pki, sf::Out<u64> out_id);
++            Result CreateConnectionEx(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out);
++            Result CreateConnectionForSystem(sf::Out<sf::SharedPointer<ISslConnectionMitm>> out);
++    };
++    static_assert(IsISslContextMitm<SslContextMitmService>);
++
++    class SslMitmService : public sf::MitmServiceImplBase {
++        private:
++            Result CreateContextImpl(u32 cmd_id, u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out);
++        public:
++            using MitmServiceImplBase::MitmServiceImplBase;
++        public:
++            static bool ShouldMitm(const sm::MitmProcessInfo &client_info) {
++                /* Must stay pure lock-free / zero-IPC: sm holds its global mutex during ShouldMitm! */
++                if (client_info.program_id == ncm::SystemProgramId::Ssl) {
++                    return false;
++                }
++                return !IsFallbackKnownAbsent();
++            }
++        public:
++            Result CreateContext(u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out);
++            Result CreateContextForSystem(u32 ssl_version, const sf::ClientProcessId &client_pid, sf::Out<sf::SharedPointer<ISslContextMitm>> out);
++    };
++    static_assert(IsISslMitm<SslMitmService>);
++
++}

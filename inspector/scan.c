@@ -67,6 +67,17 @@ static SdCheck profiles(void) {
     return c;
 }
 
+static bool has_client_cert_fallback(void) {
+    char cert[512],key[512];
+    snprintf(cert,sizeof(cert),"%s/atmosphere/config/openpak/ssl_client.pem",openpak_root);
+    snprintf(key,sizeof(key),"%s/atmosphere/config/openpak/ssl_client_key.pem",openpak_root);
+    FILE *fc=fopen(cert,"rb"),*fk=fopen(key,"rb");
+    bool ok=fc!=NULL && fk!=NULL;
+    if(fc)fclose(fc);
+    if(fk)fclose(fk);
+    return ok;
+}
+
 static SdCheck identity_setting(void) {
     SdCheck c={CHECK_INFO,"emuMMC sign-in","/exosphere.ini","No active emuMMC blanking setting detected.",
         "This check reads configuration only. It cannot verify authentication."};
@@ -84,8 +95,13 @@ static SdCheck identity_setting(void) {
         char key[64],value[16];
         if(section && sscanf(p,"%63[^= \t] = %15s",key,value)==2 &&
            !strcmp(key,"blank_prodinfo_emummc") && !strcmp(value,"1")) {
-            c.level=CHECK_REVIEW;c.detail="emuMMC blanking can prevent OpenPak sign-in (2123-0011).";
-            c.advice="Use Switch Patcher on isolated emuMMC. Leave sysMMC settings alone.";
+            if(has_client_cert_fallback()) {
+                c.level=CHECK_OK;c.detail="emuMMC blanking is enabled; OpenPak fallback client certificate is installed.";
+                c.advice="Leave blank_prodinfo_emummc=1 enabled. OpenPak handles sign-in automatically.";
+            } else {
+                c.level=CHECK_REVIEW;c.detail="emuMMC blanking is on without an OpenPak fallback client certificate.";
+                c.advice="Reapply OpenPak with Switch Patcher v0.4.0+ to install the fallback certificate.";
+            }
         }
     }
     if(f) { if(ferror(f))failed=true;fclose(f); }

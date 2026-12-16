@@ -528,6 +528,8 @@ int main(void) {
                 continue;
             }
             bool again = sel == current_mode(on);
+            snprintf(status, sizeof(status), "Applying %s setup...", item_labels[sel]);
+            render(ip, on, sel, status, false, false);
             if (!openpak_hoc_begin_import(sel == IT_HOC, import, err, sizeof(err))) {
                 snprintf(status, sizeof(status), "Failed: %s", err);
                 render(ip, on, sel, status, false, false);
