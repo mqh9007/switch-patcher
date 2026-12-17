@@ -537,7 +537,7 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         mode(True)
         assert api.openpak_hoc_accepted()
         assert hcopy.read_bytes()==hloader.read_bytes()==(repo/'romfs/hoc/hoc.kip').read_bytes()
-        assert hclock.read_bytes()==(repo/'romfs/hoc/sys-clk-hoc.nsp').read_bytes()
+        assert hclock.read_bytes()==(repo/'romfs/hoc/hoc-clk.nsp').read_bytes()
         assert hflag.read_bytes()==b''
         for f,v in old.items():assert (hdir/(f.name+'.original')).read_bytes()==v
         hline=b'kip1=switch/openpak/system/hoc/boot/*\r\n'
@@ -548,7 +548,7 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert begin(False) and api.openpak_hoc_recover() and api.openpak_hoc_active()
         hclock.write_bytes(b'edited')
         assert not begin(False) and hclock.read_bytes()==b'edited' and hflag.exists()
-        hclock.write_bytes((repo/'romfs/hoc/sys-clk-hoc.nsp').read_bytes())
+        hclock.write_bytes((repo/'romfs/hoc/hoc-clk.nsp').read_bytes())
         mode(False)
         assert hboot.read_bytes()==boot_expected and not any(f.exists() for f in (*old,hcopy))
         mode(True)

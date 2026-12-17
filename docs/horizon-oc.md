@@ -8,7 +8,7 @@ SD contents. Defaults can change clocks without a profile. [Horizon-OC warns abo
 ## Choosing a mode
 
 - **OpenPak** installs the standard OpenPak setup.
-- **OpenPak + HOC** runs the same setup with the combined Loader and sys-clk-hoc.
+- **OpenPak + HOC** runs the same setup with the combined Loader and `hoc-clk` 2.6.2 (read-only KIP, exposing `hoc:clk` for `horizon-oc-overlay.ovl`).
   Boot your CFW entry (emuMMC or sysMMC), select the row with **A**, then press **Y** to
   accept the first-use warning or **B** to cancel. Acceptance is saved after a successful install.
 - **Nintendo** removes OpenPak network and boot changes.
@@ -22,7 +22,7 @@ cards. External KIPs and sysmodules can affect other boot entries on the same SD
 
 The patcher verifies the corrected Atmosphère 1.12.3 package and its bundled
 assets before activating HOC. It places the uncompressed Loader at
-`/atmosphere/kips/hoc.kip` for fusee and the sys-clk-hoc reader. Hekate
+`/atmosphere/kips/hoc.kip` for fusee and the `hoc-clk` reader. Hekate
 [loads overrides after pkg3 or fss0](https://github.com/CTCaer/hekate/blob/v6.5.6/README.md).
 The patcher adds `kip1=switch/openpak/system/hoc/boot/*` after each eligible CFW package
 line for the active MMC (emuMMC or sysMMC, never `stock=1`) for an identical private copy. This keeps other KIPs out of that wildcard.

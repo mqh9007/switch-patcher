@@ -6,7 +6,7 @@
 
 int main(void) {
     // Firmware gate: only an exact supported version passes.
-    assert(openpak_firmware_is_supported("22.5.0"));
+    assert(!openpak_firmware_is_supported("22.5.0"));
     assert(openpak_firmware_is_supported("23.0.0"));
     assert(openpak_firmware_is_supported("23.0.1"));
     assert(openpak_firmware_is_supported("23.5.0"));
@@ -22,7 +22,7 @@ int main(void) {
     assert(!openpak_firmware_is_supported(NULL));
 
     // Host build of openpak_firmware_supported() takes the version through ver.
-    char ver[] = "22.5.0";
+    char ver[] = "23.0.0";
     assert(openpak_firmware_supported(ver, sizeof(ver)));
     char bad[] = "22.4.0";
     assert(!openpak_firmware_supported(bad, sizeof(bad)));

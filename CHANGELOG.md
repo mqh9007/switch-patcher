@@ -3,6 +3,25 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.4.2 — 2026-12-17
+
+- **Fix `Fatal error: hoc-clk is not running` in `OpenPak + HOC`:** replaced the bundled
+  `ppkantorski/Horizon-OC 2.6.1.3` `sys-clk-hoc.nsp` (which only registered `"sys:clk"`) with
+  official **Horizon-OC 2.6.2 `hoc-clk.nsp`** built from the same `Horizon-OC/Horizon-OC`
+  `a8e50a27` commit as `hoc.kip` (registering `"hoc:clk"` for `horizon-oc-overlay.ovl`).
+  - Applied `tools/hoc-clk-readonly.patch` so `SetKipData()` stays read-only (preventing desync
+    between `/atmosphere/kips/hoc.kip` and `/switch/openpak/system/hoc/boot/hoc.kip`), `GetKipData()`
+    reads the booted `hoc.kip` on CRC changes without attempting to rewrite it, and stock-Exosphère
+    `smcReadWriteRegister` checks (`0xF0000002`) fail silently instead of posting spurious hardware
+    warnings.
+  - Consoles upgrading from `v0.3.43`–`v0.4.1` with `OpenPak + HOC` active (`sys-clk-hoc.nsp`)
+    automatically upgrade in place to `hoc-clk.nsp` when re-selecting **OpenPak + HOC** (keeping
+    `exefs.nsp.original` intact), and can also disable HOC cleanly by selecting **OpenPak** or
+    **Nintendo**.
+- **Drop Switch firmware `22.5.0` support:** Atmosphère `1.12.3` no longer targets `22.5.0`;
+  supported firmware versions are now **`23.0.0`, `23.0.1`, `23.5.0` and `23.6.0`** (removal via
+  **Nintendo** remains allowed on any firmware).
+
 ## v0.4.1 — 2026-12-17
 
 - **Fix `0100000000000034` (`std::abort 0xFFE`) panic on game launch:** slimmed `ssl_mitm` inside

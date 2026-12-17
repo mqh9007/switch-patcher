@@ -994,13 +994,16 @@ bool openpak_loader_override(char *name,int len) {
 // External HOC files are global to the SD. Store backups outside Atmosphere's
 // scan paths. The flag is always installed last and removed first.
 typedef struct { const char *live, *asset, *sha, *original, *stage; } HocFile;
+// Legacy bundled sys-clk-hoc.nsp (v0.3.43-v0.4.1, ppkantorski 2.6.1.3, exposed "sys:clk" only).
+// Accepted when upgrading in place to hoc-clk.nsp ("hoc:clk") or disabling HOC.
+#define HOC_CLK_LEGACY_SHA "c535dd96c1c6275535da29f80dc81222666d55852bf367fcd9d9bf9e43aa9739"
 static const HocFile hoc_files[] = {
     {HOC_BOOT "/hoc.kip", ASSET "hoc/hoc.kip", HOC_SHA,
      HOC_DIR "/boot.kip.original", HOC_DIR "/boot.stage"},
     {"/atmosphere/kips/hoc.kip", ASSET "hoc/hoc.kip", HOC_SHA,
      HOC_DIR "/hoc.kip.original", HOC_DIR "/loader.stage"},
-    {HOC_TITLE "/exefs.nsp", ASSET "hoc/sys-clk-hoc.nsp",
-     "c535dd96c1c6275535da29f80dc81222666d55852bf367fcd9d9bf9e43aa9739",
+    {HOC_TITLE "/exefs.nsp", ASSET "hoc/hoc-clk.nsp",
+     "978204772147af901d516a898e7c321f639bf2190b94a97a62e6f3a3dd69a09b",
      HOC_DIR "/exefs.nsp.original", HOC_DIR "/clock.stage"},
     {HOC_TITLE "/flags/boot2.flag", NULL, NULL,
      HOC_DIR "/boot2.flag.original", HOC_DIR "/flag.stage"}
@@ -1009,14 +1012,20 @@ enum { HOC_COUNT = sizeof(hoc_files)/sizeof(hoc_files[0]) };
 
 #include "hoc_migration.inc"
 
-static bool hoc_matches(const HocFile *f,const char *file) {
+static bool hoc_matches_ex(const HocFile *f,const char *file,bool allow_legacy_clock) {
     if(!f->sha)return same_file(file,"",0);
     size_t n=0;
     uint8_t *b=read_file(file,&n,false);
-    bool ok=b && (f==hoc_files || f==hoc_files+1 ? hoc_loader_matches(b,n) : fingerprint(b,n,f->sha));
+    bool ok=false;
+    if(b) {
+        if(f==hoc_files || f==hoc_files+1)ok=hoc_loader_matches(b,n);
+        else if(f==hoc_files+2)ok=fingerprint(b,n,f->sha) || (allow_legacy_clock && fingerprint(b,n,HOC_CLK_LEGACY_SHA));
+        else ok=fingerprint(b,n,f->sha);
+    }
     free(b);
     return ok;
 }
+static bool hoc_matches(const HocFile *f,const char *file) { return hoc_matches_ex(f,file,false); }
 
 bool openpak_hoc_active(void) {
     if(!exists(HOC_ON) || exists(HOC_DROP))return false;
@@ -1047,7 +1056,7 @@ static bool hoc_undo(void) {
             if(exists(f->live) && (!hoc_matches(f,f->live) || !erase(f->live)))return false;
             if(had && !move(f->original,f->live))return false;
         } else if((prior&(1<<i)) && !exists(f->live)) {
-            if(!hoc_matches(f,f->stage) || !move(f->stage,f->live))return false;
+            if(!hoc_matches_ex(f,f->stage,true) || !move(f->stage,f->live))return false;
         }
     }
     return erase(journal);
@@ -1125,6 +1134,17 @@ bool openpak_hoc_begin_import(bool enable,const HocPreview *preview,char *err,in
             snprintf(err,len,"HOC needs official Atmosphere 1.12.3 (5a18bc2f0).");return false;
         }
         if(active && openpak_hoc_active())return true;
+        if(active && hoc_matches(&hoc_files[0],hoc_files[0].live) &&
+           hoc_matches(&hoc_files[1],hoc_files[1].live) &&
+           hoc_matches(&hoc_files[3],hoc_files[3].live) &&
+           hoc_matches_ex(&hoc_files[2],hoc_files[2].live,true)) {
+            size_t cn=0;
+            uint8_t *clk=read_file(hoc_files[2].asset,&cn,true);
+            bool ok=clk && fingerprint(clk,cn,hoc_files[2].sha) && replace_file(hoc_files[2].live,clk,cn);
+            free(clk);
+            if(ok)return true;
+            snprintf(err,len,"HOC assets missing or damaged. Reinstall Switch Patcher.");return false;
+        }
         if(active) {
             snprintf(err,len,"HOC files changed. Select standard OpenPak before reinstalling HOC.");return false;
         }
@@ -1135,7 +1155,7 @@ bool openpak_hoc_begin_import(bool enable,const HocPreview *preview,char *err,in
         char full[512];path(full,f->live);
         struct stat st;
         if(stat(full,&st)==0) {
-            if(!S_ISREG(st.st_mode) || (enable?exists(f->original):!hoc_matches(f,f->live))) {
+            if(!S_ISREG(st.st_mode) || (enable?exists(f->original):!hoc_matches_ex(f,f->live,true))) {
                 snprintf(err,len,"HOC conflict. Check changed files and /switch/openpak/system/hoc.");return false;
             }
             prior|=1<<i;

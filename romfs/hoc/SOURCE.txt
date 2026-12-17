@@ -1,4 +1,4 @@
-Optional components of OpenPak Switch Patcher v0.3.45 (GPLv2, see LICENSE.HOC).
+Optional components of OpenPak Switch Patcher v0.4.2 (GPLv2, see LICENSE.HOC).
 The patcher installs them only in OpenPak + HOC mode.
 
 hoc.kip (uncompressed Loader, Horizon-OC 2.6.2 / 2.6.0 branch a8e50a27 on Atmosphere 1.12.3, SHA-256)
@@ -6,13 +6,12 @@ hoc.kip (uncompressed Loader, Horizon-OC 2.6.2 / 2.6.0 branch a8e50a27 on Atmosp
 Upstream Loader source:
 https://github.com/Horizon-OC/Horizon-OC/tree/a8e50a2728a80027fe1f29d04c76b7b4acbe4219/Source/Atmosphere/stratosphere/loader
 Build inputs and commands:
-https://github.com/openpak/switch-patcher/blob/v0.3.45/tools/build-hoc-loader.sh
-https://github.com/openpak/switch-patcher/blob/v0.3.45/tools/atmosphere-store-trust.patch
+https://github.com/openpak/switch-patcher/blob/v0.4.2/tools/build-hoc-loader.sh
+https://github.com/openpak/switch-patcher/blob/v0.4.2/tools/atmosphere-store-trust.patch
 
-sys-clk-hoc.nsp (regular exefs.nsp, SHA-256)
-c535dd96c1c6275535da29f80dc81222666d55852bf367fcd9d9bf9e43aa9739
-https://github.com/ppkantorski/Horizon-OC/releases/download/2.6.1.3/sys-clk-hoc.zip
-Archive SHA-256 7ea6eb05afc9695473cc048098e37b3e930875b9693475f8440946bcf0487eb0
-Source and build workflow:
-https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3/Source/sys-clk-hoc
-https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3/.github/workflows
+hoc-clk.nsp (regular exefs.nsp, Horizon-OC 2.6.2 / 2.6.0 branch a8e50a27, read-only KIP patch, SHA-256)
+978204772147af901d516a898e7c321f639bf2190b94a97a62e6f3a3dd69a09b
+Upstream sysmodule source:
+https://github.com/Horizon-OC/Horizon-OC/tree/a8e50a2728a80027fe1f29d04c76b7b4acbe4219/Source/hoc-clk/sysmodule
+Local patch (keeps sdmc:/atmosphere/kips/hoc.kip read-only and guards stock-Exosphere SMC reads):
+https://github.com/openpak/switch-patcher/blob/v0.4.2/tools/hoc-clk-readonly.patch

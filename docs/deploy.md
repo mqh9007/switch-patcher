@@ -8,7 +8,7 @@ store range with a self-signed ACID and NCA header, which only OpenPak's boot pa
 package, so a first install starts from the boot zip on the same release:
 
 1. Needs hekate (v6.5.5 for 23.5.0, v6.5.6 for 23.6.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
-   22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
+   23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It adds
    `/atmosphere/package3-openpak` (byte for byte what the app's OpenPak selection builds from
    that official package), `/bootloader/ini/openpak.ini` (hekate entries **OpenPak (emuMMC)**
@@ -49,7 +49,7 @@ files at boot.
 
 ## Store installs and the firmware gate (0.3.15, 23.x in 0.3.18)
 
-OpenPak targets system firmware **22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0**. Selecting OpenPak on any other version is
+OpenPak targets system firmware **23.0.0, 23.0.1, 23.5.0 and 23.6.0**. Selecting OpenPak on any other version is
 refused before a single file is written, with a message naming the version the
 console actually runs. Selecting **Nintendo** removes cleanly on *any* firmware,
 so a console updated after installing can always clean up; a console left on
