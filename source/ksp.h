@@ -67,15 +67,16 @@ int openpak_ksp_patches_build_for(const uint8_t *source, size_t size, bool enabl
 // bootloader/hekate_ipl.ini. enable: kip1patch=openpak_ksp on the line after pkg3=/fss0=
 // atmosphere/package3[-openpak] in every launch entry that boots the MMC this runs on (emummc: the
 // NRO runs on emuMMC; emummc_enabled: emuMMC/emummc.ini enables it; an entry with
-// emummc_force_disable=1 boots sysMMC; a stock=1 entry is never touched). disable: every
-// openpak_ksp request removed.
+// emummc_force_disable=1 boots sysMMC; an entry with emummcforce=1 boots emuMMC; a stock=1 entry
+// is never touched). disable: every openpak_ksp request removed.
 // 1: *out is the new file; 0: nothing to change; -1: refused (not text, over 64 KiB, or enable found
 // no such entry); -2: out of memory.
 int openpak_ksp_boot_build(const uint8_t *source, size_t size, bool enable, bool emummc, bool emummc_enabled,
                            uint8_t **out, size_t *out_size);
 
-// Add the private HOC wildcard only to managed emuMMC launch entries.
-int openpak_hoc_boot_build(const uint8_t *s, size_t n, uint8_t **out, size_t *out_size);
+// Add the private HOC wildcard to managed CFW launch entries for the active MMC (emuMMC or sysMMC).
+int openpak_hoc_boot_build(const uint8_t *s, size_t n, bool emummc, bool emummc_enabled,
+                           uint8_t **out, size_t *out_size);
 
 // emuMMC/emummc.ini as hekate reads it: [emummc] enabled= non-zero.
 bool openpak_ksp_emummc_enabled(const uint8_t *source, size_t size);

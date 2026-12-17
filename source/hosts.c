@@ -208,36 +208,13 @@ bool openpak_glob(const char *pattern, const char *string) {
     }
 }
 
-// Pia resolves the NAT-check servers as "nncs1-%.n.n.srv.nintendo.net" (placeholder unexpanded,
-// GetAddrInfoRequestWithOptions). When a hosts line matches, dns_mitm answers itself and Pia does
-// not accept that answer: the game unregisters within the second, sends no probe, and shows
-// 2618-0006. When the names reach the real resolver, the NAT check runs (2026-09-25, Golf and
-// Kirby on the console; dns_mitm_debug.log per boot). So no line we write may match them, which
-// rules out "*.nintendo.net"; that family is written as the services under it instead.
-static const char *const NAT_CHECK_NAMES[] = {
-    "nncs1-%.n.n.srv.nintendo.net", "nncs2-%.n.n.srv.nintendo.net",
-    "nncs1-lp1.n.n.srv.nintendo.net", "nncs2-lp1.n.n.srv.nintendo.net",
-};
-static bool catches_nat_check(const char *pattern) {
-    for (size_t i = 0; i < sizeof(NAT_CHECK_NAMES) / sizeof(*NAT_CHECK_NAMES); i++)
-        if (openpak_glob(pattern, NAT_CHECK_NAMES[i])) return true;
-    return false;
-}
-// ponytail: the services this console was seen resolving under nintendo.net (2026-09-24 debug
-// log). A service missing here leaks to the real resolver instead of the box; add it when seen.
-static const char *const NINTENDO_NET_SPLIT[] = {
-    "*.s.n.srv", "*.p.srv", "*.ndas.srv", "*.frs.srv", "*.znc.srv", "*.acbaa.srv", "*.ctest.srv",
-    "*.penne.srv", "*.vermillion.srv", "*.savanna.srv", "*.dg.srv", "*.er.srv", "*.scsi.srv",
-    "*.npln.srv", "*.pctl.srv", "*.npns.srv", "*.five", "*.d4c", "*.cdn", "*.eshop", "*.op2",
-    "*.dragons", "*.nso", "*.sun",
-};
-#define NINTENDO_NET_SPLIT_COUNT (sizeof(NINTENDO_NET_SPLIT) / sizeof(*NINTENDO_NET_SPLIT))
-
-// The rules as they are written: the ".nintendo.net" family as its services, and nothing that
-// dns_mitm would answer for the NAT-check names. The block and both digests come from here, so
-// what the tool installs and what it later reads back from the card agree.
+// The rules as they are written: family wildcards and exact rules first, overrides last.
+// OpenPak's ams_mitm (tools/atmosphere-dns-udp.patch) fixes Atmosphère's dns_mitm so UDP
+// addrinfo lookups get IPPROTO_UDP (not IPPROTO_TCP) and '%' environment placeholders expand
+// before matching, allowing *.nintendo.net plus the nncs2-lp1 override to route NAT checks
+// directly to OpenPak's nn-nncs without breaking Pia (2618-0006) or falling through to 90DNS.
 static openpak_rule *effective_rules(const openpak_policy *p, int *count) {
-    openpak_rule *out = calloc((size_t)p->count + NINTENDO_NET_SPLIT_COUNT, sizeof(*out));
+    openpak_rule *out = calloc((size_t)p->count + 1, sizeof(*out));
     int n = 0;
     if (!out) { *count = 0; return NULL; }
     // dns_mitm takes the LAST matching line: overrides (a name with its own address) go after
@@ -246,13 +223,6 @@ static openpak_rule *effective_rules(const openpak_policy *p, int *count) {
         for (int h = 0; h < p->count; h++) {
             bool override = p->rules[h].address[0] != '\0';
             if (override != (pass == 1)) continue;
-            const char *host = p->rules[h].host;
-            if (strcmp(host, "*.nintendo.net") == 0) {
-                for (size_t k = 0; k < NINTENDO_NET_SPLIT_COUNT; k++, n++)
-                    snprintf(out[n].host, OPENPAK_HOST_MAX, "%s.nintendo.net", NINTENDO_NET_SPLIT[k]);
-                continue;
-            }
-            if (catches_nat_check(host)) continue;       // an nncs override would be answered by dns_mitm
             out[n++] = p->rules[h];
         }
     *count = n;

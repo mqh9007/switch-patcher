@@ -4,8 +4,9 @@ https://github.com/Atmosphere-NX/Atmosphere/tree/5a18bc2f00f87a53d229c65d8060e29
 Official package3 SHA-256 a5b37d0a0d9f7be9dd116fb353d774ed96eccff8a6bc72d65ca3d9c9e970b1f8
 
 ams_mitm-1.12.3.kip
-  Rebuilt with tools/atmosphere-ip-redirect.patch (120 rules in the existing 8 KiB file) and
-  tools/atmosphere-ssl-client-pki.patch (destination-gated ssl / ssl:s client-PKI fallback).
+  Rebuilt with tools/atmosphere-ip-redirect.patch (120 rules in the existing 8 KiB file),
+  tools/atmosphere-ssl-client-pki.patch (destination-gated ssl / ssl:s client-PKI fallback),
+  and tools/atmosphere-dns-udp.patch (dns_mitm UDP protocol & '%' placeholder fix).
   Local modifications:
   - allow SystemProgramId::Ssl in FsMitmService::ShouldMitmProgramId (tools/atmosphere-ssl.patch).
   - add bsd_mitm (stratosphere/ams_mitm/source/bsd_mitm, tools/atmosphere-ip-redirect.patch): a
@@ -15,14 +16,20 @@ ams_mitm-1.12.3.kip
     GetPeerName keeps reporting the dialled address; every other command, and every other
     program, is untouched.
   - add ssl_mitm (stratosphere/ams_mitm/source/ssl_mitm, tools/atmosphere-ssl-client-pki.patch):
-    a destination-gated mitm on ssl and ssl:s that intercepts ISslContext::RegisterInternalPki
-    (DeviceClientCertDefault) only when the console's own device certificate fails (blanked or
-    rebuilt PRODINFO) and lazily imports the per-console fallback certificate from
-    /atmosphere/config/openpak/ssl_client.pem + ssl_client_key.pem inside DoHandshake only for
-    hosts redirected by dns_mitm to a non-loopback address (failing closed with 2123-0011 on any
-    other host). Also switches sm::mitm::ClearFutureMitm to use a per-thread sm session so early-
-    boot DeclareFutureMitm("ssl" / "ssl:s") cannot deadlock with sysupdater's nim wait.
-  dns.mitm for firmware 23's new resolver is upstream since 1.12.1, so no dns patch is applied.
+    a destination-gated mitm on ssl and ssl:s (system modules/applets only, skipping retail titles
+    >= 0x0100000000010000, using 3 ssl:s + 2 ssl worker threads and no loader thread) that
+    intercepts ISslContext::RegisterInternalPki (DeviceClientCertDefault) only when the console's
+    own device certificate fails (blanked or rebuilt PRODINFO) and lazily imports the per-console
+    fallback certificate from /atmosphere/config/openpak/ssl_client.pem + ssl_client_key.pem
+    inside DoHandshake only for hosts redirected by dns_mitm to a non-loopback address (failing
+    closed with 2123-0011 on any other host). Also switches sm::mitm::ClearFutureMitm to use a
+    per-thread sm session so early-boot DeclareFutureMitm("ssl" / "ssl:s") cannot deadlock with
+    sysupdater's nim wait.
+  - fix dns_mitm (stratosphere/ams_mitm/source/dns_mitm, tools/atmosphere-dns-udp.patch):
+    preserves UDP protocol (SOCK_DGRAM -> IPPROTO_UDP) instead of forcing IPPROTO_TCP in
+    SerializeRedirectedAddrInfo and DequeueAresAddrInfoQuery, emits both TCP and UDP entries when
+    socktype and protocol are both unspecified, and expands '%' environment placeholders (e.g.
+    nncs1-%.n.n.srv.nintendo.net -> lp1) in GetRedirectedHostByName before matching rules.
 
 loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
   Local modifications, both in tools/atmosphere-store-trust.patch:
@@ -36,13 +43,14 @@ loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
     0x279B8 (FS 23.5.0 exFAT), 0x279A8 (FS 23.6.0) or 0x279B8 (FS 23.6.0 exFAT).
   Built with tools/build-system-module.sh: Atmosphere 1.12.3 with
   tools/atmosphere-ssl.patch, tools/atmosphere-store-trust.patch,
-  tools/atmosphere-ip-redirect.patch and tools/atmosphere-ssl-client-pki.patch applied, git stamp
+  tools/atmosphere-ip-redirect.patch, tools/atmosphere-ssl-client-pki.patch and
+  tools/atmosphere-dns-udp.patch applied, git stamp
   pinned to -5a18bc2-dirty, devkitARM r68 and devkitA64 r30 (GCC 16.1), and libnx master at
   20cbcfd9 (Atmosphere 1.12.x needs pgl's shell event API, which libnx 4.12.0 lacks). The stamp
   is pinned so a rebuild should give the same fusee.bin and KIPs differing only in their 20-byte
   GNU build IDs (which hash the absolute build path in the debug information); a second build has
   not been compared yet.
-  sha256 ams_mitm-1.12.3.kip 50a7389461b2cb5fc754c80d35c4686e5d7e5d013bb1736a545362bbc451948f
+  sha256 ams_mitm-1.12.3.kip 63c819dad88e27decd94d05bef4c506f8787c15600d553b2b972dd8a271c3374
   sha256 loader-1.12.3.kip   8cc414a12eed7648be5986839577e6d0505ab3d6dbae90f3b2854b9738db8f46
   sha256 fusee-1.12.3.bin    35394457e43de851620645bb6982527c12cc4ff349169c5a628264e97b59bdd8
   fusee.bin is used with the MTC overlays already in the official package3 (unchanged since
@@ -51,6 +59,6 @@ loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
 
 The patches and the build script are supplied in the switch-patcher source tree (https://github.com/openpak/switch-patcher):
 tools/atmosphere-ssl.patch, tools/atmosphere-store-trust.patch, tools/atmosphere-ip-redirect.patch,
-tools/atmosphere-ssl-client-pki.patch and tools/build-system-module.sh.
+tools/atmosphere-ssl-client-pki.patch, tools/atmosphere-dns-udp.patch and tools/build-system-module.sh.
 Atmosphere's license is included as LICENSE.Atmosphere.
 These assets contain open-source Atmosphere code, not Nintendo firmware.

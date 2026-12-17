@@ -313,18 +313,22 @@ static int boot_edit(const uint8_t *s, size_t n, bool enable, bool emummc, bool 
         for (int i = 0; i < count; ++i) {
             if (!header(s, l[i]) || (l[i].end - l[i].at == 8 && !memcmp(s + l[i].at, "[config]", 8))) continue;
             int pkg3 = -1;
-            bool sysmmc = false, stock = false, asked = false;
+            bool sysmmc = false, force_emu = false, stock = false, asked = false;
             for (int j = i + 1; j < count && !ends_entry(s, l[j]); ++j) {
                 size_t v;
                 if ((key_is(s, l[j], "pkg3", &v) || key_is(s, l[j], "fss0", &v)) &&
                     (boot_package_path(s + v, l[j].end - v, false) || boot_package_path(s + v, l[j].end - v, true)))
                     pkg3 = j;
                 else if (key_is(s, l[j], "emummc_force_disable", &v)) sysmmc = number(s, v, l[j].end) != 0;
+                else if (key_is(s, l[j], "emummcforce", &v)) force_emu = number(s, v, l[j].end) != 0;
                 else if (key_is(s, l[j], "stock", &v)) stock = number(s, v, l[j].end) != 0;
                 if (!hoc) asked |= requests(s, l[j]);
             }
             // A stock entry is the way back to Nintendo: its FS stays as Nintendo shipped it.
-            if (pkg3 < 0 || stock || (!sysmmc && emummc_enabled) != emummc) continue;
+            // emummc_force_disable=1 always boots sysMMC; emummcforce=1 only boots emuMMC
+            // (and never falls back to sysMMC); an entry with neither follows emummc.ini.
+            if (pkg3 < 0 || stock) continue;
+            if (emummc ? (sysmmc || !emummc_enabled) : (force_emu || (!sysmmc && emummc_enabled))) continue;
             found = true;
             if (!asked) after[pkg3] = 1;
         }
@@ -371,8 +375,9 @@ int openpak_ksp_boot_build(const uint8_t *s, size_t n, bool enable, bool emummc,
     return boot_edit(s, n, enable, emummc, emummc_enabled, false, out, out_size);
 }
 
-int openpak_hoc_boot_build(const uint8_t *s, size_t n, uint8_t **out, size_t *out_size) {
-    return boot_edit(s, n, true, true, true, true, out, out_size);
+int openpak_hoc_boot_build(const uint8_t *s, size_t n, bool emummc, bool emummc_enabled,
+                           uint8_t **out, size_t *out_size) {
+    return boot_edit(s, n, true, emummc, emummc_enabled, true, out, out_size);
 }
 
 bool openpak_ksp_emummc_enabled(const uint8_t *s, size_t n) {

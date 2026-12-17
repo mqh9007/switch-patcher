@@ -60,21 +60,12 @@ int main(void) {
     assert(openpak_hosts_match("10.0.0.7"));
 
     char *after = read_all(file);
-    // "*.nintendo.net" would make dns_mitm answer Pia's NAT-check lookups (instant 2618-0006):
-    // it is written as its services, and nothing in our block may match those names.
-    assert(!strstr(after, "10.0.0.7 *.nintendo.net"));
-    assert(strstr(after, "10.0.0.7 *.s.n.srv.nintendo.net") && strstr(after, "10.0.0.7 *.ndas.srv.nintendo.net"));
-    assert(!strstr(after, "nncs2-lp1"));                       // the override is dropped, not moved
-    for (const char *l = strchr(strstr(after, OPENPAK_BEGIN), '\n'); l; l = strchr(l, '\n')) {
-        l++;
-        if (!*l || strncmp(l, OPENPAK_END, strlen(OPENPAK_END)) == 0) break;
-        const char *eol = strpbrk(l, "\r\n"), *sp = strchr(l, ' ');
-        if (*l == '#' || !sp || (eol && sp > eol)) continue;
-        char pat[128]; size_t pl = strcspn(sp + 1, "\r\n"); if (pl >= sizeof pat) pl = sizeof pat - 1;
-        memcpy(pat, sp + 1, pl); pat[pl] = 0;
-        assert(!openpak_glob(pat, "nncs1-%.n.n.srv.nintendo.net"));
-        assert(!openpak_glob(pat, "nncs2-%.n.n.srv.nintendo.net"));
-    }
+    // "*.nintendo.net" routes the whole family (including nncs1) to the primary server, and the
+    // nncs2-lp1 override must appear AFTER it so dns_mitm (last-match-wins) routes nncs2 to the
+    // second NAT-check responder.
+    const char *wild = strstr(after, "10.0.0.7 *.nintendo.net\n");
+    const char *nncs2 = strstr(after, "145.241.228.207 nncs2-lp1.n.n.srv.nintendo.net\n");
+    assert(wild && nncs2 && nncs2 > wild);
     assert(openpak_glob("*.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));   // the matcher itself
     assert(!openpak_glob("*.s.n.srv.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));
     assert(!strstr(after, "192.168.1.50 example.invalid"));    // parked in default.txt.bak
@@ -87,7 +78,8 @@ int main(void) {
     // with the original HATS file safely preserved in emummc.txt.bak.
     after = read_all(emu);
     assert(!strstr(after, "*nintendo.*") && !strstr(after, "127.0.0.1"));
-    assert(strstr(after, "10.0.0.7 *.s.n.srv.nintendo.net"));
+    assert(strstr(after, "10.0.0.7 *.nintendo.net\n"));
+    assert(strstr(after, "145.241.228.207 nncs2-lp1.n.n.srv.nintendo.net\n"));
     assert(strcmp(read_all(emubak), hats) == 0);
 
     // Enabling twice must replace the block and keep the original .bak untouched.

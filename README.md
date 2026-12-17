@@ -15,20 +15,20 @@ OpenPak's Switch Patcher.
 
 - Switches a CFW Switch between Nintendo's servers and OpenPak's, and back.
 - Writes a marked block of `dns_mitm` host rules for the domain families OpenPak claims. Selecting Nintendo removes it.
-- Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate (so consoles with `blank_prodinfo_emummc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`), and selects a boot package that lets OpenPak eShop titles start.
+- Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate (so consoles with `blank_prodinfo_emummc=1`, `blank_prodinfo_sysmmc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`), and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 
 ## Horizon-OC
 
-Choose **OpenPak**, **OpenPak + HOC** or **Nintendo**. On emuMMC, the optional
-HOC mode installs the bundled combined Horizon-OC 2.6.2 Loader and sys-clk-hoc 2.6.1.3. No separate
+Choose **OpenPak**, **OpenPak + HOC** or **Nintendo**. On emuMMC or sysMMC, the optional
+HOC mode installs the bundled combined Horizon-OC 2.6.2 Loader and sys-clk-hoc 2.6.1.3
+(verified on firmware 23.0.1, 23.5.0 and 23.6.0 with Atmosphère 1.12.3). No separate
 download is needed. Press **Y** to accept the first-use warning or **B** to cancel.
 Selecting either other mode removes the managed HOC files and keeps profiles.
 
 See [experimental HOC tuning import](docs/horizon-oc.md#tuning-import) for supported builds and limits.
 
-**Experimental.** Physical console testing is pending. RAM overclocking can corrupt
-storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before enabling.
+**Warning:** RAM overclocking can corrupt storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before enabling.
 
 ## Network Diagnostics
 
@@ -51,7 +51,7 @@ for interpreting the checks.
 A first install needs the boot zip from the release. Updates then come from the OpenPak eShop.
 
 1. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It needs [hekate](https://github.com/CTCaer/hekate/releases/tag/v6.5.6) (6.5.5 for 23.5.0, 6.5.6 for 23.6.0), [Atmosphère 1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/1.12.3) (corrected build `5a18bc2f0`) in `/atmosphere/package3`, and firmware 22.5.0, 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
-2. Boot **OpenPak (emuMMC)** from hekate's *More configs*.
+2. Boot **OpenPak (emuMMC)** (or **OpenPak (sysMMC)** for sysNAND) from hekate's *More configs*.
 3. Install `OpenPak-Switch-Patcher-<tag>.nsp` with an NSP installer (DBI, Goldleaf, Tinfoil and the like).
 4. Start **OpenPak Switch Patcher** from HOME and select **OpenPak**.
 

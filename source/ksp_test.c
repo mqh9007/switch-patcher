@@ -223,10 +223,32 @@ int main(void) {
     }
     free(o);
 
-    const char *ipl = "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nemummcforce=1\n[Stock]\npkg3=atmosphere/package3\nstock=1\nemummc_force_disable=1\n";
+    const char *ipl = "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nemummcforce=1\n[CFW (sysMMC)]\npkg3=atmosphere/package3-openpak\nemummc_force_disable=1\n[Stock]\npkg3=atmosphere/package3\nstock=1\nemummc_force_disable=1\n";
     assert(boot(ipl, true, true, true, &o) == 1);
+    assert(strstr(o, "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nkip1patch=openpak_ksp\nemummcforce=1\n"));
+    assert(strstr(o, "[CFW (sysMMC)]\npkg3=atmosphere/package3-openpak\nemummc_force_disable=1\n"));
     assert(boot(o, false, true, true, &o2) == 1 && !strcmp(o2, ipl));
     free(o); free(o2);
+    // On sysMMC (even with emuMMC disabled in emummc.ini), emummcforce=1 stays classified as emuMMC and Stock is untouched.
+    assert(boot(ipl, true, false, false, &o) == 1);
+    assert(strstr(o, "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nemummcforce=1\n"));
+    assert(strstr(o, "[CFW (sysMMC)]\npkg3=atmosphere/package3-openpak\nkip1patch=openpak_ksp\nemummc_force_disable=1\n"));
+    assert(strstr(o, "[Stock]\npkg3=atmosphere/package3\nstock=1\n"));
+    assert(boot(o, false, false, false, &o2) == 1 && !strcmp(o2, ipl));
+    free(o); free(o2);
+    // HOC boot entries follow the active MMC (emuMMC or sysMMC) and never touch Stock.
+    {
+        uint8_t *ho = NULL; size_t hon = 0;
+        assert(openpak_hoc_boot_build((const uint8_t *)ipl, strlen(ipl), true, true, &ho, &hon) == 1);
+        assert(strstr((const char *)ho, "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nkip1=switch/openpak/system/hoc/boot/*\nemummcforce=1\n"));
+        assert(strstr((const char *)ho, "[CFW (sysMMC)]\npkg3=atmosphere/package3-openpak\nemummc_force_disable=1\n"));
+        free(ho); ho = NULL;
+        assert(openpak_hoc_boot_build((const uint8_t *)ipl, strlen(ipl), false, false, &ho, &hon) == 1);
+        assert(strstr((const char *)ho, "[CFW (emuMMC)]\npkg3=atmosphere/package3-openpak\nemummcforce=1\n"));
+        assert(strstr((const char *)ho, "[CFW (sysMMC)]\npkg3=atmosphere/package3-openpak\nkip1=switch/openpak/system/hoc/boot/*\nemummc_force_disable=1\n"));
+        assert(strstr((const char *)ho, "[Stock]\npkg3=atmosphere/package3\nstock=1\n"));
+        free(ho);
+    }
 
     // Runtime Package2 + BLZ FS modulus extraction tests.
     {

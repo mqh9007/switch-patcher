@@ -12,7 +12,7 @@ changing them. Never delete backups. Follow the [recovery guide](https://docs.op
 
 The scan is offline and read-only. It checks firmware, both package files, Hekate
 entries and saved state, the certificate overlay, the first matching Loader KIP,
-hosts blocks and profile filenames, and emuMMC blanking configuration. It does
+hosts blocks and profile filenames, and PRODINFO blanking configuration (sysMMC and emuMMC). It does
 not verify the active boot entry, every DNS rule, network reachability or NAT.
 The beta has been tested with simulated cards. Hardware validation is pending.
 

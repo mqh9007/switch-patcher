@@ -191,9 +191,9 @@ static void render_hoc_warning(void) {
     gfx_rect(72, 132, GFX_W - 144, 1, LINE);
     txt_draw(72, 172, PX_TITLE, TXT_LEFT, WARN, "Experimental overclocking");
     const char *lines[] = {
-        "This installs Horizon-OC and sys-clk-hoc. Console testing is incomplete.",
+        "This installs Horizon-OC and sys-clk-hoc. Works on emuMMC and sysMMC.",
         "Default clocks can change even without a profile. RAM overclocking can",
-        "corrupt NAND or SD data. Use a separate emuMMC card and full backups.",
+        "corrupt NAND or SD data. Make full NAND, PRODINFO and SD backups first.",
         "The files can affect other boot entries on this SD card.",
         "Existing hoc.kip and sys-clk files are moved to /switch/openpak/system/hoc.",
         "Select OpenPak or Nintendo to remove managed HOC. Backups stay inactive."

@@ -1,109 +1,26 @@
-diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
-index c91d448..af94e04 100644
---- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
-+++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
-@@ -872,7 +872,14 @@ namespace ams::sf::impl {
-                 }
-                 os::NativeHandle server_handle, client_handle;
-                 R_ABORT_UNLESS(sf::hipc::CreateSession(std::addressof(server_handle), std::addressof(client_handle)));
--                R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
-+                #if AMS_SF_MITM_SUPPORTED
-+                if (auto fsrv = object.GetServiceObjectUnsafe()->GetMitmForwardService(); fsrv != nullptr && fsrv->own_handle && !serviceIsDomain(fsrv.get())) {
-+                    R_ABORT_UNLESS(manager->RegisterMitmSession(server_handle, std::move(object), std::move(fsrv)));
-+                } else
-+                #endif
-+                {
-+                    R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
-+                }
-                 response.move_handles[Index] = client_handle;
-             }
+diff --git a/stratosphere/ams_mitm/source/amsmitm_initialization.cpp b/stratosphere/ams_mitm/source/amsmitm_initialization.cpp
+index 386048c..33514b9 100644
+--- a/stratosphere/ams_mitm/source/amsmitm_initialization.cpp
++++ b/stratosphere/ams_mitm/source/amsmitm_initialization.cpp
+@@ -19,6 +19,7 @@
+ #include "amsmitm_prodinfo_utils.hpp"
+ #include "bpc_mitm/bpc_ams_power_utils.hpp"
+ #include "set_mitm/settings_sd_kvs.hpp"
++#include "ssl_mitm/sslmitm_cert.hpp"
  
-diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
-index f1a7173..08b49fa 100644
---- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
-+++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
-@@ -27,6 +27,17 @@ namespace ams::sf::impl {
-             using BaseImpl = ImplTemplateBaseT<Interface, Base, ImplHolder, ImplGetter, Interface>;
-         public:
-             using BaseImpl::BaseImpl;
-+            #if AMS_SF_MITM_SUPPORTED
-+            virtual std::shared_ptr<::Service> GetMitmForwardService() const override {
-+                if constexpr (std::derived_from<Base, ::ams::sf::IMitmServiceObject>) {
-+                    auto *impl = ImplGetter::GetImplPointer(const_cast<ImplTemplateBase *>(this));
-+                    if constexpr (std::derived_from<std::remove_pointer_t<decltype(impl)>, ::ams::sf::MitmServiceImplBase>) {
-+                        return impl->GetForwardService();
-+                    }
-+                }
-+                return nullptr;
-+            }
-+            #endif
-     };
+ namespace ams::mitm {
  
- }
-diff --git a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
-index a6fa1ce..99892be 100644
---- a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
-+++ b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
-@@ -24,6 +24,9 @@ namespace ams::sf {
-     class IServiceObject : public ISharedObject {
-         public:
-             virtual ~IServiceObject() { /* ... */ }
-+            #if AMS_SF_MITM_SUPPORTED
-+            virtual std::shared_ptr<::Service> GetMitmForwardService() const { return nullptr; }
-+            #endif
-     };
+@@ -220,6 +221,10 @@ namespace ams::mitm {
  
-     template<typename T>
-@@ -41,6 +44,7 @@ namespace ams::sf {
-                 sm::MitmProcessInfo m_client_info;
-             public:
-                 MitmServiceImplBase(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c) : m_forward_service(std::move(s)), m_client_info(c) { /* ... */ }
-+                const std::shared_ptr<::Service> &GetForwardService() const { return m_forward_service; }
-         };
- 
-         template<typename T>
-diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
-index b106504..ed02181 100644
---- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
-+++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
-@@ -118,6 +118,10 @@ Result smAtmosphereMitmClearFuture(SmServiceName name) {
-     return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65007);
- }
- 
-+Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name) {
-+    return _smAtmosphereCmdInServiceNameNoOut(name, srv, 65007);
-+}
+             /* Signal to waiters that we are ready. */
+             g_init_event.Signal();
 +
- Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *_out, SmServiceName name) {
-     struct {
-         u64 process_id;
-diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
-index 778b07a..5a0a207 100644
---- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
-+++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
-@@ -30,6 +30,7 @@ Result smAtmosphereMitmInstall(TipcService *fwd_srv, Handle *handle_out, Handle
- Result smAtmosphereMitmUninstall(SmServiceName name);
- Result smAtmosphereMitmDeclareFuture(SmServiceName name);
- Result smAtmosphereMitmClearFuture(SmServiceName name);
-+Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name);
- Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *info_out, SmServiceName name);
++            /* Load ssl_mitm fallback cert (if any) on this init thread before it exits,
++             * avoiding an extra permanent thread slot in the System ResourceLimit. */
++            mitm::ssl::EnsureFallbackLoaded();
+         }
  
- #ifdef __cplusplus
-diff --git a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
-index 7efd46e..f43d5b0 100644
---- a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
-+++ b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
-@@ -36,7 +36,9 @@ namespace ams::sm::mitm {
      }
- 
-     Result ClearFutureMitm(ServiceName name) {
--        R_RETURN(smAtmosphereMitmClearFuture(impl::ConvertName(name)));
-+        R_RETURN(impl::DoWithPerThreadSession([&](TipcService *srv) {
-+            R_RETURN(smAtmosphereMitmClearFutureOnSession(srv, impl::ConvertName(name)));
-+        }));
-     }
- 
-     Result AcknowledgeSession(Service *out_service, MitmProcessInfo *out_info, ServiceName name) {
 diff --git a/stratosphere/ams_mitm/source/amsmitm_main.cpp b/stratosphere/ams_mitm/source/amsmitm_main.cpp
 index 9e05381..f6d5884 100644
 --- a/stratosphere/ams_mitm/source/amsmitm_main.cpp
@@ -558,10 +475,10 @@ index 0000000..be7d0f4
 +}
 diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp
 new file mode 100644
-index 0000000..5602a27
+index 0000000..6c8ba73
 --- /dev/null
 +++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_module.cpp
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,133 @@
 +/*
 + * Copyright (c) Atmosphère-NX
 + *
@@ -588,69 +505,84 @@ index 0000000..5602a27
 +        constexpr sm::ServiceName SslSystemMitmServiceName = sm::ServiceName::Encode("ssl:s");
 +
 +        /* Use two independent ServerManagers on independent threads so RegisterMitmServer("ssl")
-+         * and RegisterMitmServer("ssl:s") each immediately enter LoopProcess() with zero sm ABBA deadlock. */
-+        constexpr size_t MaxSessionsPerPort = 32;
++         * and RegisterMitmServer("ssl:s") each immediately enter LoopProcess() with zero sm ABBA deadlock.
++         * Keep worker thread counts minimal (2 for ssl, 3 for ssl:s = 5 threads total) so the
++         * System ResourceLimit ThreadCountMax (608 base) is never exhausted alongside overlays
++         * and boot2 sysmodules. */
++        constexpr size_t MaxSessionsUser   = 16;
++        constexpr size_t MaxSessionsSystem = 24;
 +
-+        struct ServerOptions {
++        struct UserServerOptions {
 +            static constexpr size_t PointerBufferSize   = 0x1000;
-+            static constexpr size_t MaxDomains          = 32;
-+            static constexpr size_t MaxDomainObjects    = 192;
++            static constexpr size_t MaxDomains          = 16;
++            static constexpr size_t MaxDomainObjects    = 64;
 +            static constexpr bool CanDeferInvokeRequest = sf::hipc::DefaultServerManagerOptions::CanDeferInvokeRequest;
 +            static constexpr bool CanManageMitmServers  = true;
 +        };
 +
-+        class ServerManager final : public sf::hipc::ServerManager<PortIndex_Count, ServerOptions, MaxSessionsPerPort> {
++        struct SystemServerOptions {
++            static constexpr size_t PointerBufferSize   = 0x1000;
++            static constexpr size_t MaxDomains          = 24;
++            static constexpr size_t MaxDomainObjects    = 128;
++            static constexpr bool CanDeferInvokeRequest = sf::hipc::DefaultServerManagerOptions::CanDeferInvokeRequest;
++            static constexpr bool CanManageMitmServers  = true;
++        };
++
++        template<typename ServerOptions, size_t MaxSessions>
++        class ServerManager final : public sf::hipc::ServerManager<PortIndex_Count, ServerOptions, MaxSessions> {
 +            private:
 +                const char *m_port_label;
 +            private:
-+                virtual Result OnNeedsToAccept(int port_index, Server *server) override;
++                virtual Result OnNeedsToAccept(int port_index, typename sf::hipc::ServerManager<PortIndex_Count, ServerOptions, MaxSessions>::Server *server) override {
++                    std::shared_ptr<::Service> fsrv;
++                    sm::MitmProcessInfo client_info;
++                    server->AcknowledgeMitmSession(std::addressof(fsrv), std::addressof(client_info));
++
++                    switch (port_index) {
++                        case PortIndex_Mitm:
++                            LogEvent("[MITM] pid=%016lx port=%s\n", client_info.program_id.value, m_port_label);
++                            R_RETURN(this->AcceptMitmImpl(server, sf::CreateSharedObjectEmplaced<ISslMitm, SslMitmService>(decltype(fsrv)(fsrv), client_info), fsrv));
++                        AMS_UNREACHABLE_DEFAULT_CASE();
++                    }
++                }
 +            public:
 +                constexpr explicit ServerManager(const char *label) : m_port_label(label) { /* ... */ }
 +        };
 +
-+        ServerManager g_ssl_manager("ssl");
-+        ServerManager g_ssls_manager("ssl:s");
++        using UserServerManager   = ServerManager<UserServerOptions, MaxSessionsUser>;
++        using SystemServerManager = ServerManager<SystemServerOptions, MaxSessionsSystem>;
 +
-+        Result ServerManager::OnNeedsToAccept(int port_index, Server *server) {
-+            std::shared_ptr<::Service> fsrv;
-+            sm::MitmProcessInfo client_info;
-+            server->AcknowledgeMitmSession(std::addressof(fsrv), std::addressof(client_info));
++        UserServerManager g_ssl_manager("ssl");
++        SystemServerManager g_ssls_manager("ssl:s");
 +
-+            switch (port_index) {
-+                case PortIndex_Mitm:
-+                    LogEvent("[MITM] pid=%016lx port=%s\n", client_info.program_id.value, m_port_label);
-+                    R_RETURN(this->AcceptMitmImpl(server, sf::CreateSharedObjectEmplaced<ISslMitm, SslMitmService>(decltype(fsrv)(fsrv), client_info), fsrv));
-+                AMS_UNREACHABLE_DEFAULT_CASE();
-+            }
-+        }
++        constexpr size_t SslUserThreads      = 2;
++        constexpr size_t SslUserExtraThreads = SslUserThreads - 1;
++        constexpr size_t SslSysThreads       = 3;
++        constexpr size_t SslSysExtraThreads  = SslSysThreads - 1;
++        constexpr size_t ThreadStackSize     = mitm::ModuleTraits<ssl::MitmModule>::StackSize;
 +
-+        constexpr size_t ThreadsPerPort  = 8;
-+        constexpr size_t ExtraPerPort    = ThreadsPerPort - 1;
-+        constexpr size_t ThreadStackSize = mitm::ModuleTraits<ssl::MitmModule>::StackSize;
-+
-+        alignas(os::MemoryPageSize) u8 g_ssl_extra_stacks[ExtraPerPort][ThreadStackSize];
-+        os::ThreadType g_ssl_extra_threads[ExtraPerPort];
++        alignas(os::MemoryPageSize) u8 g_ssl_extra_stacks[SslUserExtraThreads][ThreadStackSize];
++        os::ThreadType g_ssl_extra_threads[SslUserExtraThreads];
 +
 +        alignas(os::MemoryPageSize) u8 g_ssls_main_stack[ThreadStackSize];
 +        os::ThreadType g_ssls_main_thread;
-+        alignas(os::MemoryPageSize) u8 g_ssls_extra_stacks[ExtraPerPort][ThreadStackSize];
-+        os::ThreadType g_ssls_extra_threads[ExtraPerPort];
++        alignas(os::MemoryPageSize) u8 g_ssls_extra_stacks[SslSysExtraThreads][ThreadStackSize];
++        os::ThreadType g_ssls_extra_threads[SslSysExtraThreads];
 +
-+        alignas(os::MemoryPageSize) u8 g_loader_stack[0x2000];
-+        os::ThreadType g_loader_thread;
-+
++        template<typename Mgr>
 +        void LoopManager(void *arg) {
-+            static_cast<ServerManager *>(arg)->LoopProcess();
++            static_cast<Mgr *>(arg)->LoopProcess();
 +        }
 +
-+        void StartWorkersAndLoop(ServerManager *mgr, os::ThreadType *extra_threads, u8 (*extra_stacks)[ThreadStackSize]) {
++        template<typename Mgr, size_t ExtraCount>
++        void StartWorkersAndLoop(Mgr *mgr, os::ThreadType *extra_threads, u8 (*extra_stacks)[ThreadStackSize]) {
 +            const s32 priority = os::GetThreadCurrentPriority(os::GetCurrentThread());
-+            for (size_t i = 0; i < ExtraPerPort; i++) {
-+                R_ABORT_UNLESS(os::CreateThread(extra_threads + i, LoopManager, mgr, extra_stacks[i], ThreadStackSize, priority));
++            for (size_t i = 0; i < ExtraCount; i++) {
++                R_ABORT_UNLESS(os::CreateThread(extra_threads + i, LoopManager<Mgr>, mgr, extra_stacks[i], ThreadStackSize, priority));
 +                os::StartThread(extra_threads + i);
 +            }
 +            mgr->LoopProcess();
-+            for (size_t i = 0; i < ExtraPerPort; i++) {
++            for (size_t i = 0; i < ExtraCount; i++) {
 +                os::WaitThread(extra_threads + i);
 +            }
 +        }
@@ -659,21 +591,13 @@ index 0000000..5602a27
 +            LogEvent("[BOOT] waiting RegisterMitmServer(ssl:s)\n");
 +            R_ABORT_UNLESS((g_ssls_manager.RegisterMitmServer<SslMitmService>(PortIndex_Mitm, SslSystemMitmServiceName)));
 +            LogEvent("[BOOT] RegisterMitmServer(ssl:s) OK\n");
-+            StartWorkersAndLoop(std::addressof(g_ssls_manager), g_ssls_extra_threads, g_ssls_extra_stacks);
-+        }
-+
-+        void CertLoaderThreadFunc(void *) {
-+            EnsureFallbackLoaded();
++            StartWorkersAndLoop<SystemServerManager, SslSysExtraThreads>(std::addressof(g_ssls_manager), g_ssls_extra_threads, g_ssls_extra_stacks);
 +        }
 +
 +    }
 +
 +    void MitmModule::ThreadFunction(void *) {
 +        const s32 priority = os::GetThreadCurrentPriority(os::GetCurrentThread());
-+
-+        /* Load fallback cert in background as soon as SD finishes mounting (never inside ShouldMitm). */
-+        R_ABORT_UNLESS(os::CreateThread(std::addressof(g_loader_thread), CertLoaderThreadFunc, nullptr, g_loader_stack, sizeof(g_loader_stack), priority));
-+        os::StartThread(std::addressof(g_loader_thread));
 +
 +        /* Spawn independent ssl:s thread BEFORE registering ssl so neither can block the other in sm. */
 +        if (hos::GetVersion() >= hos::Version_15_0_0) {
@@ -684,7 +608,7 @@ index 0000000..5602a27
 +        LogEvent("[BOOT] waiting RegisterMitmServer(ssl)\n");
 +        R_ABORT_UNLESS((g_ssl_manager.RegisterMitmServer<SslMitmService>(PortIndex_Mitm, SslMitmServiceName)));
 +        LogEvent("[BOOT] RegisterMitmServer(ssl) OK\n");
-+        StartWorkersAndLoop(std::addressof(g_ssl_manager), g_ssl_extra_threads, g_ssl_extra_stacks);
++        StartWorkersAndLoop<UserServerManager, SslUserExtraThreads>(std::addressof(g_ssl_manager), g_ssl_extra_threads, g_ssl_extra_stacks);
 +    }
 +
 +}
@@ -872,10 +796,10 @@ index 0000000..768a2f1
 +}
 diff --git a/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp
 new file mode 100644
-index 0000000..6d43dd8
+index 0000000..ce95da9
 --- /dev/null
 +++ b/stratosphere/ams_mitm/source/ssl_mitm/sslmitm_service.hpp
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,110 @@
 +/*
 + * Copyright (c) Atmosphère-NX
 + *
@@ -969,6 +893,12 @@ index 0000000..6d43dd8
 +            static bool ShouldMitm(const sm::MitmProcessInfo &client_info) {
 +                /* Must stay pure lock-free / zero-IPC: sm holds its global mutex during ShouldMitm! */
 +                if (client_info.program_id == ncm::SystemProgramId::Ssl) {
++                    return false;
++                }
++                /* Only system modules and system applets (0100000000000000..010000000000FFFF)
++                 * register DeviceClientCertDefault. Skipping retail applications avoids extra
++                 * kernel sessions and TLS overhead during gameplay. */
++                if (client_info.program_id.value >= 0x0100000000010000ULL) {
 +                    return false;
 +                }
 +                return !IsFallbackKnownAbsent();

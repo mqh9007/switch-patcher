@@ -1,16 +1,16 @@
 # OpenPak + HOC
 
-Switch Patcher v0.3.43 includes an optional Horizon-OC mode. **Physical testing is
-pending.** Use a dedicated emuMMC test card, a working recovery card and complete
-backups of NAND, PRODINFO, emuMMC and SD contents. Defaults can change clocks
-without a profile. [Horizon-OC warns about storage corruption](https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3).
+Switch Patcher includes an optional Horizon-OC mode supporting both **emuMMC** and
+**sysMMC (sysNAND)** (verified on firmware 23.0.1, 23.5.0 and 23.6.0 with Atmosphère
+1.12.3). Keep a working recovery card and complete backups of NAND, PRODINFO, emuMMC and
+SD contents. Defaults can change clocks without a profile. [Horizon-OC warns about storage corruption](https://github.com/ppkantorski/Horizon-OC/tree/2.6.1.3).
 
 ## Choosing a mode
 
 - **OpenPak** installs the standard OpenPak setup.
 - **OpenPak + HOC** runs the same setup with the combined Loader and sys-clk-hoc.
-  Boot emuMMC, select the row with **A**, then press **Y** to accept the first-use
-  warning or **B** to cancel. Acceptance is saved after a successful install.
+  Boot your CFW entry (emuMMC or sysMMC), select the row with **A**, then press **Y** to
+  accept the first-use warning or **B** to cancel. Acceptance is saved after a successful install.
 - **Nintendo** removes OpenPak network and boot changes.
 
 Both other modes remove patcher-managed HOC components. Accept the reboot and
@@ -24,8 +24,8 @@ The patcher verifies the corrected Atmosphère 1.12.3 package and its bundled
 assets before activating HOC. It places the uncompressed Loader at
 `/atmosphere/kips/hoc.kip` for fusee and the sys-clk-hoc reader. Hekate
 [loads overrides after pkg3 or fss0](https://github.com/CTCaer/hekate/blob/v6.5.6/README.md).
-The patcher adds `kip1=switch/openpak/system/hoc/boot/*` after each eligible emuMMC package
-line for an identical private copy. This keeps other KIPs out of that wildcard.
+The patcher adds `kip1=switch/openpak/system/hoc/boot/*` after each eligible CFW package
+line for the active MMC (emuMMC or sysMMC, never `stock=1`) for an identical private copy. This keeps other KIPs out of that wildcard.
 The standard package and its capability checks stay unchanged.
 
 The clock module uses `/atmosphere/contents/00FF0000636C6BFF/exefs.nsp` and

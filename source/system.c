@@ -904,9 +904,13 @@ bool openpak_system_install(char *err,int errlen) {
     if(!openpak_boot_build(boot,bn,&new_boot,&new_bn))goto done;
     if(exists(HOC_ADD) || (exists(HOC_ON) && !exists(HOC_DROP))) {
         uint8_t *with_hoc=NULL;
-        size_t hn=0;
-        failure="Check emuMMC boot entry. Remove manual kip1=atmosphere/kips/hoc.kip first.";
-        if(openpak_hoc_boot_build(new_boot,new_bn,&with_hoc,&hn)!=1)goto done;
+        size_t hn=0,en=0;
+        int emummc=on_emummc();
+        uint8_t *emu=read_file(EMUMMC_INI,&en,false);
+        bool emu_enabled=openpak_ksp_emummc_enabled(emu,en);
+        free(emu);
+        failure="Check CFW boot entry. Remove manual kip1=atmosphere/kips/hoc.kip first.";
+        if(emummc<0 || openpak_hoc_boot_build(new_boot,new_bn,emummc==1,emu_enabled,&with_hoc,&hn)!=1)goto done;
         free(new_boot);new_boot=with_hoc;new_bn=hn;
     }
     failure="Another tool's certificate overlay is in place; it was left alone";
@@ -1105,8 +1109,8 @@ bool openpak_hoc_begin_import(bool enable,const HocPreview *preview,char *err,in
     }
     bool active=exists(HOC_ON);
     if(!enable && !active)return true;
-    if(enable && on_emummc()!=1) {
-        snprintf(err,len,"HOC requires emuMMC. Boot your emuMMC entry and retry.");return false;
+    if(enable && on_emummc()<0) {
+        snprintf(err,len,"Could not tell emuMMC from sysMMC. Check Atmosphere and retry.");return false;
     }
     if(enable) {
         char other[128];
@@ -1514,7 +1518,7 @@ SdCheck inspect_package(void) {
     if(!exists(OPENPAK_PACKAGE))return c;
     size_t n=0;
     uint8_t *p=read_file(OPENPAK_PACKAGE,&n,false);
-    bool current=p && fingerprint(p,n,"db777c954a2c40dffa39af3bb1e26270fe1bdddc4dd85b5d9eb3c60daa0d98ce");
+    bool current=p && fingerprint(p,n,"467053a857aaf174c86e7ffc4c0aba4f7b33dd57f6edcc897cc93dc183f4bbe2");
     free(p);
     if(current) {
         c.level=CHECK_OK;c.detail="Matches the current OpenPak boot package.";c.advice="No change needed.";
@@ -1539,7 +1543,7 @@ SdCheck inspect_boot(void) {
         c.detail="No usable standard entry, invalid file or file over 64 KiB.";
     } else {
         c.level=CHECK_OK;c.detail="The patcher recognizes the saved launch configuration.";
-        c.advice="Keep your original backup. Boot only your intended emuMMC entry.";
+        c.advice="Keep your original backup. Boot only your intended CFW entry.";
     }
     free(src);free(out);return c;
 }

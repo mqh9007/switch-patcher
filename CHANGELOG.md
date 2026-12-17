@@ -3,6 +3,30 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.4.1 — 2026-12-17
+
+- **Fix `0100000000000034` (`std::abort 0xFFE`) panic on game launch:** slimmed `ssl_mitm` inside
+  `ams_mitm-1.12.3.kip` (`tools/atmosphere-ssl-client-pki.patch`) from 17 permanent system threads
+  down to 5 (`3` `ssl:s` + `2` `ssl`, removing the leaked loader thread and running
+  `EnsureFallbackLoaded()` on the existing init thread) and restricted `ShouldMitm` to system
+  modules and applets (`program_id < 0x0100000000010000`). Prevents hitting Horizon's `System`
+  ResourceLimit (`608` threads) when launching retail titles alongside overlays such as Ultrahand/Tesla.
+- **Fix NAT Type F / `dns_mitm` UDP & `%` lookup bugs (`tools/atmosphere-dns-udp.patch`):**
+  - Patched upstream Atmosphère's `dns_mitm` (`dnsmitm_resolver_impl.cpp` &
+    `dnsmitm_host_redirection.cpp`) so `SOCK_DGRAM` queries with `ai_protocol == 0` return
+    `IPPROTO_UDP` instead of `IPPROTO_TCP` (and unspecified `0/0` queries return both TCP and UDP),
+    and expanded `%` environment placeholders (such as Pia's `nncs1-%.n.n.srv.nintendo.net` /
+    `nncs2-%.n.n.srv.nintendo.net`) before rule matching.
+  - Removed the `NINTENDO_NET_SPLIT` / NNCS-exclusion workaround in `source/hosts.c` and bundled
+    `openpak-fetchd` (`v0.1.4`), emitting `*.nintendo.net` plus the `nncs2-lp1` override
+    (`145.241.228.207`) at the end of the hosts block. Fixes NAT Type F for consoles with 90DNS or
+    router/Pi-hole Nintendo blocklists, keeps Pia NAT checks working, and stops leaking NNCS probes
+    to Nintendo.
+- **Full sysNAND (sysMMC) support:** enabled `OpenPak + HOC` on sysMMC alongside emuMMC, fixed
+  `emummcforce=1` vs `emummc_force_disable=1` entry classification in `source/ksp.c` (keeping
+  `stock=1` untouched), updated `inspector/scan.c` (`PRODINFO sign-in`) to recognize both
+  `blank_prodinfo_sysmmc=1` and `blank_prodinfo_emummc=1`, and updated HOC warning and docs.
+
 ## v0.4.0 — 2026-12-16
 
 - **Blanked / rebuilt PRODINFO support (Client-PKI fallback):** consoles with Exosphère

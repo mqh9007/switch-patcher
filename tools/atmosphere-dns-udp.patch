@@ -1,0 +1,140 @@
+diff --git a/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_host_redirection.cpp b/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_host_redirection.cpp
+index d7364fa..add8ffc 100644
+--- a/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_host_redirection.cpp
++++ b/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_host_redirection.cpp
+@@ -86,11 +86,13 @@ namespace ams::mitm::socket::resolver {
+         }
+ 
+         constinit char g_specific_emummc_hosts_path[0x40] = {};
++        constinit char g_env_id[0x20] = {};
+ 
+         void ParseHostsFile(const char *file_data) {
+             /* Get the environment identifier from settings. */
+             const auto env     = ams::nsd::impl::device::GetEnvironmentIdentifierFromSettings();
+             const auto env_len = std::strlen(env.value);
++            util::Strlcpy(g_env_id, env.value, sizeof(g_env_id));
+ 
+             /* Parse the file. */
+             enum class State {
+@@ -386,8 +388,30 @@ namespace ams::mitm::socket::resolver {
+     bool GetRedirectedHostByName(ams::socket::InAddrT *out, const char *hostname) {
+         std::scoped_lock lk(g_redirection_lock);
+ 
++        char expanded[0x200];
++        const char *target = hostname;
++        if (g_env_id[0] != '\x00' && std::strchr(hostname, '%') != nullptr) {
++            const size_t env_len = std::strlen(g_env_id);
++            size_t pos = 0;
++            bool ok = true;
++            for (const char *p = hostname; *p != '\x00'; ++p) {
++                if (*p == '%') {
++                    if (pos + env_len >= sizeof(expanded)) { ok = false; break; }
++                    std::memcpy(expanded + pos, g_env_id, env_len);
++                    pos += env_len;
++                } else {
++                    if (pos + 1 >= sizeof(expanded)) { ok = false; break; }
++                    expanded[pos++] = *p;
++                }
++            }
++            if (ok) {
++                expanded[pos] = '\x00';
++                target = expanded;
++            }
++        }
++
+         for (const auto &[host, address] : g_redirection_list) {
+-            if (wildcardcmp(host.c_str(), hostname)) {
++            if (wildcardcmp(host.c_str(), target)) {
+                 *out = address;
+                 return true;
+             }
+diff --git a/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_resolver_impl.cpp b/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_resolver_impl.cpp
+index 2e7f7e0..2e0c7bc 100644
+--- a/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_resolver_impl.cpp
++++ b/stratosphere/ams_mitm/source/dns_mitm/dnsmitm_resolver_impl.cpp
+@@ -69,6 +69,8 @@ namespace ams::mitm::socket::resolver {
+         if (hint != nullptr) {
+             ai = *hint;
+         }
++        ai.ai_canonname = nullptr;
++        ai.ai_next      = nullptr;
+ 
+         switch (ai.ai_family) {
+             case AF_UNSPEC: ai.ai_family = AF_INET; break;
+@@ -77,12 +79,13 @@ namespace ams::mitm::socket::resolver {
+             AMS_UNREACHABLE_DEFAULT_CASE();
+         }
+ 
++        const bool want_both = (ai.ai_socktype == 0 && ai.ai_protocol == 0);
+         if (ai.ai_socktype == 0) {
+-            ai.ai_socktype = SOCK_STREAM;
++            ai.ai_socktype = (ai.ai_protocol == IPPROTO_UDP) ? SOCK_DGRAM : SOCK_STREAM;
+         }
+ 
+         if (ai.ai_protocol == 0) {
+-            ai.ai_protocol = IPPROTO_TCP;
++            ai.ai_protocol = (ai.ai_socktype == SOCK_DGRAM) ? IPPROTO_UDP : IPPROTO_TCP;
+         }
+ 
+         const struct sockaddr_in sin = {
+@@ -95,6 +98,17 @@ namespace ams::mitm::socket::resolver {
+         ai.ai_addrlen = sizeof(sin);
+         ai.ai_addr    = (struct sockaddr *)(std::addressof(sin));
+ 
++        struct addrinfo ai_udp = ai;
++        if (want_both) {
++            ai_udp.ai_socktype = SOCK_DGRAM;
++            ai_udp.ai_protocol = IPPROTO_UDP;
++            ai_udp.ai_next     = nullptr;
++            ai.ai_next         = std::addressof(ai_udp);
++            if (serializer::DNSSerializer::SizeOf(ai) > dst_size) {
++                ai.ai_next = nullptr;
++            }
++        }
++
+         const auto result = serializer::DNSSerializer::ToBuffer(dst, dst_size, ai);
+         AMS_ABORT_UNLESS(result >= 0);
+         return result;
+@@ -148,12 +162,13 @@ namespace ams::mitm::socket::resolver {
+             AMS_UNREACHABLE_DEFAULT_CASE();
+         }
+ 
++        const bool want_both = (node.ai_socktype == 0 && node.ai_protocol == 0);
+         if (node.ai_socktype == 0) {
+-            node.ai_socktype = SOCK_STREAM;
++            node.ai_socktype = (node.ai_protocol == IPPROTO_UDP) ? SOCK_DGRAM : SOCK_STREAM;
+         }
+ 
+         if (node.ai_protocol == 0) {
+-            node.ai_protocol = IPPROTO_TCP;
++            node.ai_protocol = (node.ai_socktype == SOCK_DGRAM) ? IPPROTO_UDP : IPPROTO_TCP;
+         }
+ 
+         const struct sockaddr_in sin = {
+@@ -165,13 +180,25 @@ namespace ams::mitm::socket::resolver {
+ 
+         node.ai_addrlen = sizeof(sin);
+         node.ai_addr    = (struct sockaddr *)(std::addressof(sin));
+-        
++
++        struct ams::socket::ares_addrinfo_node node_udp = node;
+         struct ams::socket::ares_addrinfo ai {
+             .cnames = nullptr,
+             .nodes  = std::addressof(node),
+             .name   = const_cast<char *>(query->hostname.c_str()),
+         };
+ 
++        if (want_both) {
++            node_udp.ai_socktype = SOCK_DGRAM;
++            node_udp.ai_protocol = IPPROTO_UDP;
++            node_udp.ai_next     = nullptr;
++            node.ai_next         = std::addressof(node_udp);
++            const size_t name_extra = query->hostname.size() + 2;
++            if (serializer::DNSSerializer::SizeOf(ai) + name_extra > dst_size) {
++                node.ai_next = nullptr;
++            }
++        }
++
+         const auto result = serializer::DNSSerializer::ToBuffer(dst, dst_size, ai);
+         AMS_ABORT_UNLESS(result >= 0);
+         g_ares_addr_info_queries.erase(static_cast<ssize_t>(query_id));

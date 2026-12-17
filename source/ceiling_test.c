@@ -260,11 +260,12 @@ int main(void) {
         assert(!openpak_installed_digest(installed));          // nothing installed yet
         assert(openpak_enable("198.51.100.7", err, sizeof(err)));
         char *hosts = get("/atmosphere/hosts/default.txt");
-        // ".nintendo.net" is written as its services, never as "*.nintendo.net", and the NAT-check
-        // override is dropped: dns_mitm must not answer Pia's nncs lookups (hosts.c).
-        assert(!strstr(hosts, "*.nintendo.net\n"));
-        assert(strstr(hosts, "198.51.100.7 *.s.n.srv.nintendo.net\n") && strstr(hosts, "198.51.100.7 nintendo.net\n"));
-        assert(!strstr(hosts, "nncs2-lp1"));
+        // ".nintendo.net" is written directly as "*.nintendo.net" + apex, with the nncs2-lp1
+        // override emitted after it (dns_mitm last-match-wins).
+        const char *wild = strstr(hosts, "198.51.100.7 *.nintendo.net\n");
+        const char *nncs2 = strstr(hosts, "203.0.113.9 nncs2-lp1.n.n.srv.nintendo.net\n");
+        assert(wild && strstr(hosts, "198.51.100.7 nintendo.net\n"));
+        assert(nncs2 && nncs2 > wild);
         assert(!strstr(hosts, "newfamily") && !strstr(hosts, "example.com") && !strstr(hosts, "5.6.7.8"));
         free(hosts);
 

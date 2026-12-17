@@ -46,8 +46,8 @@ if a.old_store_package3:
     OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
 # What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='cafd54fe7fa8c4559b7b1d13f672ea4ad2880c395b6c2e11a7d48c8b791fecd3'
-STORE_SHA='db777c954a2c40dffa39af3bb1e26270fe1bdddc4dd85b5d9eb3c60daa0d98ce'
+PREVIOUS_SHA='d91fdd8cce2f2c1ff5e21cbdbb0f901b5ce987353a700f81729a88e2c5c395da'
+STORE_SHA='467053a857aaf174c86e7ffc4c0aba4f7b33dd57f6edcc897cc93dc183f4bbe2'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
@@ -407,6 +407,8 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         hboot=hroot/'bootloader/hekate_ipl.ini'
         hboot.parent.mkdir()
         hboot.write_bytes(boot_original)
+        (hroot/'emuMMC').mkdir()
+        (hroot/'emuMMC/emummc.ini').write_bytes(b'[emummc]\nenabled=1\n')
         profile=hroot/'config/sys-clk/config.ini'
         profile.parent.mkdir(parents=True)
         profile.write_bytes(b'profile')
@@ -439,8 +441,6 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert not begin(True) and not hdir.exists()
         hpkg.write_bytes(original)
         emu=c.c_bool.in_dll(api,'openpak_test_emummc')
-        emu.value=False
-        assert not begin(True) and b'emuMMC' in herr.value
         emu.value=True
         (card/'kips/other.kip').write_bytes(loader)
         assert not begin(True) and not hdir.exists()
@@ -565,6 +565,20 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert hboot.read_bytes().count(hline)==1 and hline in hboot.read_bytes().split(b'[Stock]')[0]
         mode(False,True)
         assert hboot.read_bytes()==mixed
+        # sysMMC: HOC targets only [Sys], never [CFW] (emummcforce=1) or [Stock], and fails cleanly if no sysMMC entry exists.
+        emu.value=False
+        hboot.write_bytes(boot_original)
+        assert begin(True) and not finish(api.openpak_system_install(herr,256))
+        assert not hcopy.exists() and not hloader.exists()
+        hboot.write_bytes(mixed)
+        mode(True)
+        sys_got=hboot.read_bytes()
+        assert sys_got.count(b'kip1=switch/openpak/system/hoc/boot/*')==1
+        assert b'[Sys]\npkg3=atmosphere/package3-openpak\nkip1=switch/openpak/system/hoc/boot/*\r\nemummc_force_disable=1\n' in sys_got
+        assert b'[Stock]\nfss0=atmosphere/package3-openpak\nstock=1\n' in sys_got
+        mode(False,True)
+        assert hboot.read_bytes()==mixed
+        emu.value=True
         bad=tmp/'bad-hoc/romfs/hoc'
         bad.mkdir(parents=True)
         (bad/'hoc.kip').write_bytes(b'damaged')

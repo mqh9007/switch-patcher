@@ -79,13 +79,13 @@ static bool has_client_cert_fallback(void) {
 }
 
 static SdCheck identity_setting(void) {
-    SdCheck c={CHECK_INFO,"emuMMC sign-in","/exosphere.ini","No active emuMMC blanking setting detected.",
+    SdCheck c={CHECK_INFO,"PRODINFO sign-in","/exosphere.ini","No active PRODINFO blanking setting detected.",
         "This check reads configuration only. It cannot verify authentication."};
     char path[512],line[512];
     snprintf(path,sizeof(path),"%s%s",openpak_root,c.path);
     FILE *f=fopen(path,"rb");
     if(!f && errno==ENOENT)return c;
-    bool section=false,failed=!f;
+    bool section=false,failed=!f,blanked=false;
     size_t count=0;
     while(f && fgets(line,sizeof(line),f)) {
         if(++count>1024 || (strlen(line)==sizeof(line)-1 && !strchr(line,'\n'))) { failed=true;break; }
@@ -94,18 +94,21 @@ static SdCheck identity_setting(void) {
         if(*p=='[')section=!strncmp(p,"[exosphere]",11);
         char key[64],value[16];
         if(section && sscanf(p,"%63[^= \t] = %15s",key,value)==2 &&
-           !strcmp(key,"blank_prodinfo_emummc") && !strcmp(value,"1")) {
-            if(has_client_cert_fallback()) {
-                c.level=CHECK_OK;c.detail="emuMMC blanking is enabled; OpenPak fallback client certificate is installed.";
-                c.advice="Leave blank_prodinfo_emummc=1 enabled. OpenPak handles sign-in automatically.";
-            } else {
-                c.level=CHECK_REVIEW;c.detail="emuMMC blanking is on without an OpenPak fallback client certificate.";
-                c.advice="Reapply OpenPak with Switch Patcher v0.4.0+ to install the fallback certificate.";
-            }
-        }
+           (!strcmp(key,"blank_prodinfo_emummc") || !strcmp(key,"blank_prodinfo_sysmmc")) && !strcmp(value,"1"))
+            blanked=true;
     }
     if(f) { if(ferror(f))failed=true;fclose(f); }
-    if(failed) { c.level=CHECK_REVIEW;c.detail="Cannot read the full configuration.";c.advice="Check the file on a PC."; }
+    if(failed) {
+        c.level=CHECK_REVIEW;c.detail="Cannot read the full configuration.";c.advice="Check the file on a PC.";
+    } else if(blanked) {
+        if(has_client_cert_fallback()) {
+            c.level=CHECK_OK;c.detail="PRODINFO blanking is enabled; OpenPak fallback client certificate is installed.";
+            c.advice="Leave PRODINFO blanking enabled. OpenPak handles sign-in automatically.";
+        } else {
+            c.level=CHECK_REVIEW;c.detail="PRODINFO blanking is on without an OpenPak fallback client certificate.";
+            c.advice="Reapply OpenPak with Switch Patcher v0.4.0+ to install the fallback certificate.";
+        }
+    }
     return c;
 }
 
