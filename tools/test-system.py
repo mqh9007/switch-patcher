@@ -46,9 +46,10 @@ if a.old_store_package3:
     OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
 # What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='d91fdd8cce2f2c1ff5e21cbdbb0f901b5ce987353a700f81729a88e2c5c395da'
-STORE_SHA='467053a857aaf174c86e7ffc4c0aba4f7b33dd57f6edcc897cc93dc183f4bbe2'
+PREVIOUS_SHA='85d7e1838f59fb5310cd1b74b343795649ac7df5bb0525ff7f5f503abb7a897f'
+STORE_SHA='e6860e016d5f424ee93ecfffd12c1e56a519369e24d697da617d7ded72dc5db5'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
+assert (repo/'romfs/qlaunch_brand.bin').stat().st_size == 49372, 'run tools/render-qlaunch-brand.py'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
     stub=tmp/'root.c';stub.write_text('const char *openpak_root = "";\n')
@@ -686,18 +687,27 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert saved_cert.read_bytes().startswith(b'-----BEGIN CERTIFICATE-----')
         assert saved_key.read_bytes().startswith((b'-----BEGIN PRIVATE KEY-----',b'-----BEGIN RSA PRIVATE KEY-----'))
         assert live_cert.read_bytes()==saved_cert.read_bytes() and live_key.read_bytes()==saved_key.read_bytes()
+        brand_live=croot/'atmosphere/config/openpak/qlaunch_brand.bin'
+        assert brand_live.read_bytes()==(repo/'romfs/qlaunch_brand.bin').read_bytes()
+        qmeta=croot/'atmosphere/contents/0100000000001000/romfs_metadata.bin'
+        qmeta.parent.mkdir(parents=True,exist_ok=True);qmeta.write_bytes(b'meta')
         cert1=saved_cert.read_bytes();key1=saved_key.read_bytes()
         assert api.openpak_system_remove(err,256),err.value
-        assert not live_cert.exists() and not live_key.exists()
+        assert not live_cert.exists() and not live_key.exists() and not brand_live.exists()
+        assert not qmeta.exists() and not qmeta.parent.exists()
         assert saved_cert.read_bytes()==cert1 and saved_key.read_bytes()==key1
         assert cexo.read_bytes()==exo_blank
-        # Re-enabling preserves the exact same console cert/key (stable DauthID).
+        # Re-enabling preserves the exact same console cert/key (stable DauthID) and keeps user NXThemes on remove.
         assert api.openpak_system_install(err,256),err.value
-        assert live_cert.read_bytes()==cert1 and live_key.read_bytes()==key1
+        assert live_cert.read_bytes()==cert1 and live_key.read_bytes()==key1 and brand_live.exists()
+        theme_file=croot/'atmosphere/contents/0100000000001000/romfs/lyt/ResidentMenu.szs'
+        theme_file.parent.mkdir(parents=True,exist_ok=True);theme_file.write_bytes(b'user-theme')
+        qmeta.write_bytes(b'theme-meta')
         # Legacy v0.3.x upgrade: if exosphere.previous exists, disable still restores blank_prodinfo_emummc=1.
         cexo.write_bytes(b'[exosphere]\nblank_prodinfo_sysmmc=1\nblank_prodinfo_emummc=0\n')
         (cstate/'exosphere.previous').write_bytes(exo_blank)
         assert api.openpak_system_remove(err,256),err.value
+        assert not brand_live.exists() and theme_file.read_bytes()==b'user-theme' and qmeta.read_bytes()==b'theme-meta'
         assert cexo.read_bytes()==exo_blank and not (cstate/'exosphere.previous').exists()
         print('PASS: per-console fallback client cert generated, persisted across toggles, exosphere.ini untouched, legacy exosphere.previous restored')
         # Upgrade: every console enabled before store trust has the ams_mitm-only package at

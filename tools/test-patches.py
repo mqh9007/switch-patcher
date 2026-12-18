@@ -129,6 +129,34 @@ for label, bid in (
             recs = parse_ips32(ssl_ips)
             check(recs == SSL_23_RECS, f"disable_ca_verification {label} ({name}) records unexpected: {recs!r}")
 
+# 1e. Browser core_3 webkit_wkc.nro CA-verification patches for all supported firmwares:
+#     Atmosphere's ro::ModuleId matcher compares all 32 bytes (zero-filling omitted trailing
+#     bytes), so 32-hex filenames never match 20-byte GNU build IDs. Ship full 40-hex
+#     IPS32+EEOF patches NOPing the tbz w21,#0 branch before CURLOPT_SSL_VERIFYHOST.
+BROWSER_DIR = os.path.join(ROOT, "romfs/patches/nro_patches/disable_browser_ca_verification")
+ARM64_NOP = bytes.fromhex("1f2003d5")
+for bad_name in (
+    "0EAD6D768D4A11E90B37D43E57DF304F.ips",
+    "9069ED81FA5CE2493F1DBF934D9791D4.ips",
+    "9438504C378C0CEFA0337113AB93DA17.ips",
+    "B9D56879C3C08E3E2FD79DF952715D38.ips",
+):
+    check(not os.path.exists(os.path.join(BROWSER_DIR, bad_name)),
+          f"disable_browser_ca_verification must not ship malformed legacy {bad_name}")
+for label, bid, want_off in (
+    ("22.5.0", "E473F7D6298D8883E94A9AFE4F7D3A402A63DA0C", 0x0193B708),
+    ("23.0.x", "FED959FD18EAD21B0339B52520B607262E62179A", 0x0193BEFC),
+    ("23.5.0", "B737C8C2EE93AB3DF72779D38FFC877F45BDC49D", 0x0193CE8C),
+    ("23.6.0", "D50BEC049FC1AFE75BC33028213CF9BE8772D2CF", 0x0193E360),
+):
+    check(len(bid) == 40, f"browser {label} build id must be 40 hex chars, got {len(bid)}")
+    b_ips = os.path.join(BROWSER_DIR, bid + ".ips")
+    check(os.path.exists(b_ips), f"disable_browser_ca_verification {label} ({bid}) IPS missing")
+    if os.path.exists(b_ips):
+        recs = parse_ips32(b_ips)
+        check(recs == [(want_off, ARM64_NOP)],
+              f"disable_browser_ca_verification {label} records unexpected: {recs!r}")
+
 # 2. News memory-download patch still there and well-formed (gating unchanged).
 dauth_ips = os.path.join(
     ROOT, "romfs/patches/exefs_patches/openpak_news_no_dauth", BCAT_BUILD + ".ips")
@@ -205,15 +233,27 @@ for label, bid, want_off, want_size in (
                   f"openpak_d2r_trust {label} payload must be romfs/ca.pem newline-padded")
 
 # 2e. Every shipped .ips filename must satisfy Atmosphere's IsIpsFileForModule rules:
-#     valid hex build id, even length, 2..64 hex chars (1..32 bytes).
+#     valid hex build id, even length, 2..64 hex chars (1..32 bytes), and every file
+#     must parse cleanly as IPS (PATCH..EOF) or IPS32 (IPS32..EEOF).
 for dirpath, _, filenames in os.walk(os.path.join(ROOT, "romfs/patches")):
     for fname in sorted(filenames):
         if not fname.endswith(".ips"):
             continue
         stem = fname[:-4]
-        rel = os.path.relpath(os.path.join(dirpath, fname), ROOT)
+        full = os.path.join(dirpath, fname)
+        rel = os.path.relpath(full, ROOT)
         check(2 <= len(stem) <= 64 and len(stem) % 2 == 0 and all(c in "0123456789ABCDEFabcdef" for c in stem),
               f"{rel}: build id stem {stem!r} is invalid for Atmosphere (len={len(stem)})")
+        hdr = open(full, "rb").read(5)
+        try:
+            if hdr == b"PATCH":
+                parse_ips(full)
+            elif hdr == b"IPS32":
+                parse_ips32(full)
+            else:
+                check(False, f"{rel}: unexpected IPS magic {hdr!r}")
+        except AssertionError as e:
+            check(False, str(e))
 
 # 3. The store-trust FS change is compiled into OpenPak's fusee (romfs/system/fusee-1.12.3.bin,
 #    docs/install-trust.md). Atmosphere's fusee (1.11.2 through 1.12.3) reads no /atmosphere/kip_patches, so no

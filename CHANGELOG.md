@@ -3,6 +3,56 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.5.0 — 2026-12-18
+
+- **Fix browser/eShop/NSO `2810-1820` / `2811-1820` / `2821-1820` TLS failures on 22.5.0–23.6.0:**
+  - Shipped full 40-hex `IPS32` (`EEOF`-terminated) `nro_patches/disable_browser_ca_verification`
+    patches for `BrowserDll` (`0100000000000803`) `core_3` `webkit_wkc.nro` across all supported
+    firmwares (`22.5.0` `E473F7D6…` @ `0x0193B708`, `23.0.0`/`23.0.1` `FED959FD…` @ `0x0193BEFC`,
+    `23.5.0` `B737C8C2…` @ `0x0193CE8C`, and `23.6.0` `D50BEC04…` @ `0x0193E360`), NOPing the
+    `tbz w21, #0` branch before `CURLOPT_SSL_VERIFYHOST`/`CURLOPT_SSL_VERIFYPEER`. Atmosphère
+    1.12.3 compares the full 32-byte `ro::ModuleId`, so 32-hex prefixes never matched 20-byte
+    build IDs.
+  - Removed 4 malformed 18-byte legacy `PATCH` files (`0EAD6D76…`, `9069ED81…`, `9438504C…`,
+    `B9D56879…`) from `romfs/patches/nro_patches/disable_browser_ca_verification/`, added them to
+    `remove_superseded()` in `source/patches.c`, and extended `tools/test-patches.py` to parse
+    every shipped `.ips` file.
+- **Keep firmware 22.5.0 supported with a deprecation warning:** restored `22.5.0` to the firmware
+  gate for `v0.5.0` (since `v0.4.2` was not tagged or announced) and show a warning on launch and
+  after applying that `v0.5.0` is the last Switch Patcher release to support firmware 22.5.0
+  (update to 23.x).
+- **Restore missing `libstratosphere` hunks in `tools/atmosphere-ssl-client-pki.patch`:** v0.4.1
+  (`70af34a`) accidentally dropped the 6 `libraries/libstratosphere/` files (including
+  `sm::mitm::ClearFutureMitm`'s per-thread `sm` session fix and `GetMitmForwardService` /
+  `RegisterMitmSession`), causing clean-room rebuilds of `ams_mitm-1.12.3.kip` to deadlock at boot
+  when `ssl_mitm` declared future mitms. Restored from v0.4.0 (`88d6026`) and rebuilt.
+- **In-memory HOME menu, eShop loading & notification branding (cards #578, #586; part of #577):**
+  - Added clean-room asset generator `tools/render-qlaunch-brand.py` producing `romfs/qlaunch_brand.bin`
+    (49,372 bytes, `OPQB` v3, CRC32) with a symmetrical OpenPak shopping bag (`RdtIcoShop^s`,
+    `BC4_UNORM` tinted OpenPak cyan `#53d3c4` via `RdtBtnShop.bflyt`), full-color OpenPak emblem
+    (`RdtIcoLR_00^s`, `40×40` `BC1_UNORM` on `#10283a` with `#53d3c4` + `#ffffff` and teal `P_Effect`
+    ripple), full-color `OpenPak eShop` loading screen logos (`LionStartHome_Logo^o` 325×53 and
+    `LionStart_Logo^o` 450×90 `BC1_UNORM` on `#10283a`), an aspect-compensated OpenPak teal
+    (`#108e84`) `58×87` right-side HOME cap (`OvlIcoVoicechatSmpB_64^t`, `64×64` `BC3_UNORM`),
+    and labels **OpenPak eShop**, **OpenPak Community**, and **Sent a new message**.
+  - Added `tools/atmosphere-qlaunch-brand.patch` (portable core in `tools/qlaunch_brand_core.hpp`,
+    host test in `tools/test-qlaunch-brand.cpp`) and rebuilt `romfs/system/ams_mitm-1.12.3.kip` so
+    `fs_mitm` patches `qlaunch` (`0100000000001000`) `lyt/ResidentMenu.szs` and
+    `message/*/qlaunch.msbt.szs`, `BrowserDll` (`0100000000000803`) `lyt/Lion.arc`, and
+    `overlayDisp` (`010000000000100C`) `lyt/OverlayNotification.szs` (including `OvnVoicechat.bflyt`
+    with crisp stock `OvlIcoUserBase_60^s` `60×60` avatar, 2-line preview text, and `58×87` teal
+    HOME cap) and `message/*/overlayDisp.msbt.szs` purely in RAM via `DataSourceType::Memory`
+    whenever `/atmosphere/config/openpak/qlaunch_brand.bin` is present and valid. No NAND files are
+    modified, no Nintendo-derived `.szs`/`.arc` files are written to SD, user `LooseSdFile` overlays
+    (custom NXThemes) are skipped untouched, and any unexpected future firmware layout fails soft.
+  - Updated `source/system.c` to install `/atmosphere/config/openpak/qlaunch_brand.bin` on OpenPak
+    enable and remove it (plus `qlaunch`'s and `overlayDisp`'s `romfs_metadata.bin` when no user
+    LayeredFS folder/file exists) on Nintendo disable. Verified live on emuMMC (HOS 23.6.0,
+    Atmosphère 1.12.3 `5a18bc2f0`).
+- **Includes unannounced `v0.4.2` Horizon-OC 2.6.2 `hoc-clk` fix:** bundles official `hoc-clk.nsp`
+  2.6.2 (read-only KIP, exposing `hoc:clk` for `horizon-oc-overlay.ovl`) and upgrades existing
+  `sys-clk-hoc.nsp` installations in place when re-selecting **OpenPak + HOC**.
+
 ## v0.4.2 — 2026-12-17
 
 - **Fix `Fatal error: hoc-clk is not running` in `OpenPak + HOC`:** replaced the bundled
@@ -142,7 +192,7 @@ of truth; this file is the readable summary.
 
 - Duck Game patch replaced: NEX keeps its full pool and the zlib packet buffer moves past it (the v0.3.28 version shrank the pool and broke online play). Same set name, so Apply overwrites the old file.
 
-## Unreleased — OpenPak Switch Patcher, NSP only
+## v0.5.0 — 2026-12-18 — OpenPak Switch Patcher, NSP only
 
 - Fixed "OpenPak boot package changed; existing file preserved" after every update: an older OpenPak
   `package3-openpak` is now recognised by rebuilding it with the current modules, not by a hash list.

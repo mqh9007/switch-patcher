@@ -1,3 +1,109 @@
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
+index c91d448..af94e04 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_command_serialization.hpp
+@@ -872,7 +872,14 @@ namespace ams::sf::impl {
+                 }
+                 os::NativeHandle server_handle, client_handle;
+                 R_ABORT_UNLESS(sf::hipc::CreateSession(std::addressof(server_handle), std::addressof(client_handle)));
+-                R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
++                #if AMS_SF_MITM_SUPPORTED
++                if (auto fsrv = object.GetServiceObjectUnsafe()->GetMitmForwardService(); fsrv != nullptr && fsrv->own_handle && !serviceIsDomain(fsrv.get())) {
++                    R_ABORT_UNLESS(manager->RegisterMitmSession(server_handle, std::move(object), std::move(fsrv)));
++                } else
++                #endif
++                {
++                    R_ABORT_UNLESS(manager->RegisterSession(server_handle, std::move(object)));
++                }
+                 response.move_handles[Index] = client_handle;
+             }
+ 
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
+index f1a7173..08b49fa 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/impl/sf_impl_template_base.hpp
+@@ -27,6 +27,17 @@ namespace ams::sf::impl {
+             using BaseImpl = ImplTemplateBaseT<Interface, Base, ImplHolder, ImplGetter, Interface>;
+         public:
+             using BaseImpl::BaseImpl;
++            #if AMS_SF_MITM_SUPPORTED
++            virtual std::shared_ptr<::Service> GetMitmForwardService() const override {
++                if constexpr (std::derived_from<Base, ::ams::sf::IMitmServiceObject>) {
++                    auto *impl = ImplGetter::GetImplPointer(const_cast<ImplTemplateBase *>(this));
++                    if constexpr (std::derived_from<std::remove_pointer_t<decltype(impl)>, ::ams::sf::MitmServiceImplBase>) {
++                        return impl->GetForwardService();
++                    }
++                }
++                return nullptr;
++            }
++            #endif
+     };
+ 
+ }
+diff --git a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
+index a6fa1ce..99892be 100644
+--- a/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
++++ b/libraries/libstratosphere/include/stratosphere/sf/sf_service_object.hpp
+@@ -24,6 +24,9 @@ namespace ams::sf {
+     class IServiceObject : public ISharedObject {
+         public:
+             virtual ~IServiceObject() { /* ... */ }
++            #if AMS_SF_MITM_SUPPORTED
++            virtual std::shared_ptr<::Service> GetMitmForwardService() const { return nullptr; }
++            #endif
+     };
+ 
+     template<typename T>
+@@ -41,6 +44,7 @@ namespace ams::sf {
+                 sm::MitmProcessInfo m_client_info;
+             public:
+                 MitmServiceImplBase(std::shared_ptr<::Service> &&s, const sm::MitmProcessInfo &c) : m_forward_service(std::move(s)), m_client_info(c) { /* ... */ }
++                const std::shared_ptr<::Service> &GetForwardService() const { return m_forward_service; }
+         };
+ 
+         template<typename T>
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+index b106504..ed02181 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.c
+@@ -118,6 +118,10 @@ Result smAtmosphereMitmClearFuture(SmServiceName name) {
+     return _smAtmosphereCmdInServiceNameNoOut(name, smGetServiceSessionTipc(), 65007);
+ }
+ 
++Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name) {
++    return _smAtmosphereCmdInServiceNameNoOut(name, srv, 65007);
++}
++
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *_out, SmServiceName name) {
+     struct {
+         u64 process_id;
+diff --git a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+index 778b07a..5a0a207 100644
+--- a/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
++++ b/libraries/libstratosphere/source/sm/sm_ams.os.horizon.h
+@@ -30,6 +30,7 @@ Result smAtmosphereMitmInstall(TipcService *fwd_srv, Handle *handle_out, Handle
+ Result smAtmosphereMitmUninstall(SmServiceName name);
+ Result smAtmosphereMitmDeclareFuture(SmServiceName name);
+ Result smAtmosphereMitmClearFuture(SmServiceName name);
++Result smAtmosphereMitmClearFutureOnSession(TipcService *srv, SmServiceName name);
+ Result smAtmosphereMitmAcknowledgeSession(Service *srv_out, void *info_out, SmServiceName name);
+ 
+ #ifdef __cplusplus
+diff --git a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+index 7efd46e..f43d5b0 100644
+--- a/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
++++ b/libraries/libstratosphere/source/sm/sm_mitm_api.cpp
+@@ -36,7 +36,9 @@ namespace ams::sm::mitm {
+     }
+ 
+     Result ClearFutureMitm(ServiceName name) {
+-        R_RETURN(smAtmosphereMitmClearFuture(impl::ConvertName(name)));
++        R_RETURN(impl::DoWithPerThreadSession([&](TipcService *srv) {
++            R_RETURN(smAtmosphereMitmClearFutureOnSession(srv, impl::ConvertName(name)));
++        }));
+     }
+ 
+     Result AcknowledgeSession(Service *out_service, MitmProcessInfo *out_info, ServiceName name) {
 diff --git a/stratosphere/ams_mitm/source/amsmitm_initialization.cpp b/stratosphere/ams_mitm/source/amsmitm_initialization.cpp
 index 386048c..33514b9 100644
 --- a/stratosphere/ams_mitm/source/amsmitm_initialization.cpp

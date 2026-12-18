@@ -1,6 +1,6 @@
 # Store installs — console trust for OpenPak store titles
 
-*Firmware 23.0.x, 23.5.0 and 23.6.0, Atmosphère 1.12.3 (build `5a18bc2f0`), hekate →
+*Firmware 22.5.0 (deprecated, last supported in v0.5.0), 23.0.x, 23.5.0 and 23.6.0, Atmosphère 1.12.3 (build `5a18bc2f0`), hekate →
 `pkg3=atmosphere/package3-openpak` (fusee).
 Shipped in v0.3.15. Proven on hardware 2026-10-04: the package this NRO builds
 (`package3-openpak-store`, sha256 `4e2ac49b…19530e2`) booted tobagin's console (emuMMC, through
@@ -175,7 +175,7 @@ clean up; anything in that folder is not OpenPak's and is left alone.
 ## Firmware gate
 
 Everything OpenPak installs is derived from the firmwares it knows, so the whole OpenPak
-selection is refused unless the console runs **23.0.0, 23.0.1, 23.5.0 or 23.6.0**
+selection is refused unless the console runs **22.5.0 (deprecated — last supported in v0.5.0), 23.0.0, 23.0.1, 23.5.0 or 23.6.0**
 (`setsysGetFirmwareVersion`), before a file is
 written. Selecting Nintendo works on any firmware. Inside the boot package the FS patch has its
 own gate, the FS hash above; the Loader change applies only to the `0x01FE…` range.

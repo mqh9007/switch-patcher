@@ -73,6 +73,12 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define CLIENT_KEY_DER    "/atmosphere/config/openpak/ssl_client_key.der"
 #define CLIENT_CERT_P12   "/atmosphere/config/openpak/ssl_client.p12"
 #define CLIENT_PEM_MAX    8192
+#define QLAUNCH_BRAND_LIVE "/atmosphere/config/openpak/qlaunch_brand.bin"
+#define QLAUNCH_BRAND_SIZE 49372
+#define QLAUNCH_DIR        "/atmosphere/contents/0100000000001000"
+#define QLAUNCH_META       QLAUNCH_DIR "/romfs_metadata.bin"
+#define QLAUNCH_ROMFS_DIR  QLAUNCH_DIR "/romfs"
+#define QLAUNCH_ROMFS_BIN  QLAUNCH_DIR "/romfs.bin"
 
 static uint32_t get32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
@@ -519,6 +525,33 @@ static bool client_cert_remove(void) {
            erase(CLIENT_CERT_DER) && erase(CLIENT_KEY_DER) && erase(CLIENT_CERT_P12);
 }
 
+static bool qlaunch_brand_install(void) {
+    if(!recover_file(QLAUNCH_BRAND_LIVE))return false;
+    size_t n=0;
+    uint8_t *blob=read_file(ASSET "qlaunch_brand.bin",&n,true);
+    if(!blob)return false;
+    bool ok=(n==QLAUNCH_BRAND_SIZE && !memcmp(blob,"OPQB",4) && replace_file(QLAUNCH_BRAND_LIVE,blob,n));
+    free(blob);
+    return ok;
+}
+
+static bool qlaunch_brand_remove(void) {
+    if(!erase(QLAUNCH_BRAND_LIVE))return false;
+    // Only clean up qlaunch's romfs_metadata.bin if no user LayeredFS theme/romfs exists there.
+    if(!exists(QLAUNCH_ROMFS_DIR) && !exists(QLAUNCH_ROMFS_BIN)) {
+        erase(QLAUNCH_META);
+        char dir[512];path(dir,QLAUNCH_DIR);
+        rmdir(dir);
+    }
+    if(!exists("/atmosphere/contents/010000000000100c/romfs") &&
+       !exists("/atmosphere/contents/010000000000100c/romfs.bin")) {
+        erase("/atmosphere/contents/010000000000100c/romfs_metadata.bin");
+        char odir[512];path(odir,"/atmosphere/contents/010000000000100c");
+        rmdir(odir);
+    }
+    return true;
+}
+
 // exosphere.ini's blank_prodinfo_emummc: kept for legacy v0.3.x upgrades. OpenPak v0.4.0+ leaves
 // exosphere.ini untouched and uses ssl_mitm's per-console fallback certificate when blanked.
 bool openpak_exosphere_blank(bool blank,char *err,int errlen) {
@@ -935,6 +968,8 @@ bool openpak_system_install(char *err,int errlen) {
     else if(!openpak_store_replace(source,sn,ca,cn,&store,&outn))goto done;
     failure="Could not prepare fallback client certificate";
     if(!client_cert_install())goto done;
+    failure="Could not install HOME menu branding";
+    if(!qlaunch_brand_install())goto done;
     failure="Could not back up system setup";
     // Our own overlay is never recorded as the file that was here first. Without this, a console
     // whose /switch/openpak/system folder was deleted while OpenPak was on would back the overlay
@@ -1207,7 +1242,7 @@ static bool system_remove(char *err,int errlen) {
     }
     if(!exists(STATE "/boot.original") && !exists(STATE "/boot.managed") && !exists(STATE "/boot.absent") &&
        !exists(STATE "/certificate.original") && !exists(STATE "/certificate.absent") &&
-       !exists(CLIENT_CERT_LIVE) && !exists(CLIENT_KEY_LIVE))return true;
+       !exists(CLIENT_CERT_LIVE) && !exists(CLIENT_KEY_LIVE) && !exists(QLAUNCH_BRAND_LIVE))return true;
     if(!managed_or_original(STORE,STATE "/certificate.managed",STATE "/certificate.original",STATE "/certificate.absent")
        && !openpak_store_file_is_ours()) {
         snprintf(err,errlen,"Certificate overlay changed. Back it up and undo the other tool's changes before retrying Nintendo.");return false;
@@ -1232,6 +1267,7 @@ static bool system_remove(char *err,int errlen) {
     const char *files[]={"boot.original","boot.absent","boot.managed","certificate.original","certificate.absent","certificate.managed"};
     for(size_t i=0;i<sizeof(files)/sizeof(files[0]);++i) { char p[256];snprintf(p,sizeof(p),STATE "/%s",files[i]);if(!erase(p)) { snprintf(err,errlen,"Restored system; could not remove backup metadata");return false; } }
     if(!client_cert_remove()) { snprintf(err,errlen,"Restored system; could not remove fallback client certificate");return false; }
+    if(!qlaunch_brand_remove()) { snprintf(err,errlen,"Restored system; could not remove HOME menu branding");return false; }
     // Only restore exosphere.ini if an earlier v0.3.x build modified it; v0.4.0+ never edits it.
     if(exists(STATE "/exosphere.previous")) {
         if(!openpak_exosphere_blank(true,err,errlen))return false;
@@ -1526,7 +1562,7 @@ SdCheck inspect_stock(void) {
     if(p && n!=PACKAGE_SIZE)c.detail="The file is the wrong size.";
     else if(p && fingerprint(p,n,STOCK_SHA256)) {
         c.level=CHECK_OK;c.detail="Verified Atmosphere 1.12.3 (5a18bc2f0).";c.advice="Leave this file in place.";
-    } else if(p && fingerprint(p,n,"946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9"))
+    } else if(p && fingerprint(p,n,"04fe3d5f457ec25f93921a2337c94ad7918e90ca141312be6272009c22005dae"))
         c.detail="Atmosphere 1.12.2 is still on the SD card.";
     else if(p)c.detail="The SD file does not match the supported release.";
     free(p);return c;
@@ -1538,7 +1574,7 @@ SdCheck inspect_package(void) {
     if(!exists(OPENPAK_PACKAGE))return c;
     size_t n=0;
     uint8_t *p=read_file(OPENPAK_PACKAGE,&n,false);
-    bool current=p && fingerprint(p,n,"467053a857aaf174c86e7ffc4c0aba4f7b33dd57f6edcc897cc93dc183f4bbe2");
+    bool current=p && fingerprint(p,n,"b6b37e475c0ea50c85322aa2dfbeb59df7b7b7634fe3424fad3fa87197565016");
     free(p);
     if(current) {
         c.level=CHECK_OK;c.detail="Matches the current OpenPak boot package.";c.advice="No change needed.";

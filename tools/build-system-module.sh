@@ -22,6 +22,10 @@ git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-ssl.patch" "$repo_d
     "$repo_dir/tools/atmosphere-ip-redirect.patch"
 git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-ssl-client-pki.patch"
 git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-dns-udp.patch"
+git -C "$build_dir/source" apply "$repo_dir/tools/atmosphere-qlaunch-brand.patch"
+# atmosphere-qlaunch-brand.patch: in-memory fs_mitm override for qlaunch (0100000000001000)
+# that swaps RdtIcoShop^s / RdtIcoLR_00^s in ResidentMenu.szs and RdtSystemTitle_{Shop,Lhub}
+# in message/*/qlaunch.msbt.szs when /atmosphere/config/openpak/qlaunch_brand.bin is present.
 # atmosphere-ip-redirect.patch: a bsd:u mitm in ams_mitm that rewrites the hard-coded IPv4
 # destinations the signed ceiling lists (ip_redirects, written for it by openpak-fetchd), only for
 # the programs those rules name.

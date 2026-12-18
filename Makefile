@@ -96,6 +96,8 @@ test:
 		source/hosts.c source/policy.c source/ceiling.c source/ed25519.c source/ca.c \
 		$(shell pkg-config --cflags --libs json-c) -lcrypto && $(TESTBIN)/openpak_nssettings_test
 	@python3 tools/test-patches.py
+	@python3 tools/render-qlaunch-brand.py --check
+	@c++ -std=c++17 -O2 -Wall -Wextra -Werror -o $(TESTBIN)/openpak_qlaunch_brand_test tools/test-qlaunch-brand.cpp && $(TESTBIN)/openpak_qlaunch_brand_test
 	@python3 tools/test-system.py
 
 else

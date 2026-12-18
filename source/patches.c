@@ -103,6 +103,15 @@ static const char *const superseded_files_astro[] = {
     "35DD08251AEDF2D208E594A0390157E9.ips",
     "B707145B9C35A12A1D493F479B7F8538.ips",
 };
+// Malformed 18-byte browser patches from the retired upstream text DB (PATCH header +
+// 4-byte offset + EOF, truncated to 32-hex stems). Remove any stale copies on apply/remove.
+static const char *const superseded_dir_browser_bad = "/atmosphere/nro_patches/disable_browser_ca_verification";
+static const char *const superseded_files_browser_bad[] = {
+    "0EAD6D768D4A11E90B37D43E57DF304F.ips",
+    "9069ED81FA5CE2493F1DBF934D9791D4.ips",
+    "9438504C378C0CEFA0337113AB93DA17.ips",
+    "B9D56879C3C08E3E2FD79DF952715D38.ips",
+};
 
 static int remove_superseded_one(const char *dir, const char *const *files, size_t n) {
     int removed = 0;
@@ -123,6 +132,8 @@ static int remove_superseded(void) {
         sizeof(superseded_files_d2r_odd) / sizeof(superseded_files_d2r_odd[0]));
     removed += remove_superseded_one(superseded_dir_astro, superseded_files_astro,
         sizeof(superseded_files_astro) / sizeof(superseded_files_astro[0]));
+    removed += remove_superseded_one(superseded_dir_browser_bad, superseded_files_browser_bad,
+        sizeof(superseded_files_browser_bad) / sizeof(superseded_files_browser_bad[0]));
     return removed;
 }
 

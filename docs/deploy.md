@@ -8,7 +8,7 @@ store range with a self-signed ACID and NCA header, which only OpenPak's boot pa
 package, so a first install starts from the boot zip on the same release:
 
 1. Needs hekate (v6.5.5 for 23.5.0, v6.5.6 for 23.6.0), the official **Atmosphère 1.12.3** (build `5a18bc2f0`) in `/atmosphere/package3` and firmware
-   23.0.0, 23.0.1, 23.5.0 or 23.6.0.
+   22.5.0 (deprecated — last supported in v0.5.0), 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It adds
    `/atmosphere/package3-openpak` (byte for byte what the app's OpenPak selection builds from
    that official package), `/bootloader/ini/openpak.ini` (hekate entries **OpenPak (emuMMC)**
@@ -49,7 +49,7 @@ files at boot.
 
 ## Store installs and the firmware gate (0.3.15, 23.x in 0.3.18)
 
-OpenPak targets system firmware **23.0.0, 23.0.1, 23.5.0 and 23.6.0**. Selecting OpenPak on any other version is
+OpenPak targets system firmware **23.0.0, 23.0.1, 23.5.0 and 23.6.0** (firmware **22.5.0** remains accepted in v0.5.0 with a warning that it is the last release to support it). Selecting OpenPak on any other version is
 refused before a single file is written, with a message naming the version the
 console actually runs. Selecting **Nintendo** removes cleanly on *any* firmware,
 so a console updated after installing can always clean up; a console left on
@@ -72,11 +72,14 @@ The News patches are selected by BCAT build ID. Firmware 23.6.0 uses the same BC
 executable as 23.5.0, so both versions select the same files.
 
 The system CA patch ships matching SSL builds for 22.5.0, 23.0.x/23.5.0 (`A60F1784…`)
-and 23.6.0 (`FCBFCD48…`, verified against the decrypted 23.6.0 SSL binary). The system
-certificate store and both browser CA bundles match 23.5.0 byte for byte; the browser CA
-patch has no 23.x builds and earlier 23.x browsers use the injected CA directly. Both
-browser executables changed on 23.6.0, so live TLS and browser behavior still need
-hardware verification on emuMMC before tagging a release.
+and 23.6.0 (`FCBFCD48…`, verified against the decrypted 23.6.0 SSL binary). The browser
+CA patch (`nro_patches/disable_browser_ca_verification`) ships full 40-hex IPS32 patches
+targeting `core_3` `webkit_wkc.nro` for all five supported firmwares — 22.5.0
+(`E473F7D6…`), 23.0.0/23.0.1 (`FED959FD…`), 23.5.0 (`B737C8C2…`), and 23.6.0
+(`D50BEC04…`) — alongside the `RootCaEtc.pem` / `RootCaSdkAdditional.pem` overlays, so
+systemWeb, eShop and NSO applets do not fail with `28XX-1820` under Atmosphère 1.12.3
+(whose `ro::ModuleId` matcher requires full 20-byte/40-hex build IDs rather than 32-hex
+prefixes).
 
 There is no SD patch file: this fusee reads no `/atmosphere/kip_patches`. A Loader
 KIP in `/atmosphere/kips` (Horizon OC's `hoc.kip`, for example) is loaded ahead of
