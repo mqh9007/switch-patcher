@@ -3,6 +3,17 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## Unreleased
+
+- **Add `openpak_s3_private_xp` for Splatoon 3 (`0100C2500FC20000`, `v12.0.1`):**
+  - Shipped 69-byte `IPS32` ExeFS patch
+    (`romfs/patches/exefs_patches/openpak_s3_private_xp/90550D9101B015325E1A1C2D4195ADB462422D52.ips`)
+    NOPing the six Private Battle (`GameMode 5`) reward-skip branches (`0x34BEB74`, `0x34BEC34`,
+    `0x34BECAC`, `0x34BF0B4`, `0x351ED00`, `0x3520044` header-included) so 2–8 player Private
+    Battles award normal XP, Cash, Weapon Licenses, Gear EXP, Catalog, and Weapon Freshness while
+    Anarchy/X/Fest stats and spectators remain untouched. Automatically removed when switching to
+    Nintendo, and switchable off server-side via `NPLN_S3_PRIVATE_XP=false`.
+
 ## v0.5.1 — 2026-12-20
 
 - **Add `openpak_mcd_key` for Minecraft Dungeons (`01006C100EC08000`, `v1.17.0.0`):**

@@ -21,6 +21,7 @@
 //   exefs_patches/openpak_d2r_trust              — Diablo II: Resurrected trusts OpenPak's CA on its game server
 //   exefs_patches/openpak_pvz_ca                 — PvZ: Battle for Neighborville trusts OpenPak's CA for EA
 //   exefs_patches/openpak_mcd_key                — Minecraft Dungeons trusts OpenPak's RSA-4096 entitlements key
+//   exefs_patches/openpak_s3_private_xp          — Splatoon 3 v12.0.1 awards normal XP/rewards in Private Battles
 //   (openpak_astro_key was removed again: the pak read recovered Astroneer's
 //   production pair, so unpatched consoles work; remove_superseded deletes it.)
 //
@@ -60,6 +61,13 @@
 // memory, 0x633B993 header-included, update v1.17.0.0 build 13F573E3017996E41E3018A128EA6944).
 // The patch swaps only those 799 bytes for OpenPak's RSA-4096 public key; every instruction stays
 // as shipped.
+// The Splatoon 3 Private Battle XP patch (owner-approved 2026-12-20, update v12.0.1 build
+// 90550D9101B015325E1A1C2D4195ADB462422D52) NOPs the six Private Battle (GameMode 5) early-return
+// branches in battle EXP calculation (0x351ED00), Versus reward calculation (0x3520044), and
+// VersusReward CloudSave writing (0x34BEB74, 0x34BEC34, 0x34BECAC, 0x34BF0B4 header-included) so
+// 2-8 player Private Battles award normal XP/Cash/Gear/Catalog progression while Anarchy/X/Fest
+// stats and spectators remain untouched. Pair with NPLN_S3_PRIVATE_XP=false on the server or move
+// openpak_s3_private_xp to superseded removal to switch it off later.
 // All are keyed by build id: a console uses whichever file matches the build it is running,
 // so the whole set ships and the console picks. Without the browser one, no certificate we
 // install is ever consulted; without the News pair, News stays silent on OpenPak.
@@ -86,6 +94,8 @@ static const char *const patch_sets[][2] = {
      "/atmosphere/exefs_patches/openpak_pvz_ca"},
     {"romfs:/patches/exefs_patches/openpak_mcd_key",
      "/atmosphere/exefs_patches/openpak_mcd_key"},
+    {"romfs:/patches/exefs_patches/openpak_s3_private_xp",
+     "/atmosphere/exefs_patches/openpak_s3_private_xp"},
 };
 static const int patch_set_count = (int)(sizeof(patch_sets) / sizeof(patch_sets[0]));
 
