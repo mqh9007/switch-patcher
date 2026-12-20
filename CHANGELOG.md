@@ -3,6 +3,15 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## v0.5.1 — 2026-12-20
+
+- **Add `openpak_mcd_key` for Minecraft Dungeons (`01006C100EC08000`, `v1.17.0.0`):**
+  - Shipped data-only 814-byte `IPS32` ExeFS patch
+    (`romfs/patches/exefs_patches/openpak_mcd_key/13F573E3017996E41E3018A128EA694400000000000000000000000000000000.ips`)
+    swapping only the 799-byte RSA-4096 entitlements public key PEM at header-included offset
+    `0x633B993` so claimed Adventure Hub and OpenPak Rewards cosmetics verify and equip natively
+    on Switch hardware. Every instruction stays unchanged.
+
 ## v0.5.0 — 2026-12-18
 
 - **Fix browser/eShop/NSO `2810-1820` / `2811-1820` / `2821-1820` TLS failures on 22.5.0–23.6.0:**
