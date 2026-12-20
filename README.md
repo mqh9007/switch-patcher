@@ -52,7 +52,7 @@ for interpreting the checks.
 
 A first install needs the boot zip from the release. Updates then come from the OpenPak eShop.
 
-1. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It needs [hekate](https://github.com/CTCaer/hekate/releases/tag/v6.5.6) (6.5.5 for 23.5.0, 6.5.6 for 23.6.0), [Atmosphère 1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/1.12.3) (corrected build `5a18bc2f0`) in `/atmosphere/package3`, and firmware 22.5.0 (deprecated — v0.5.0 is the last release to support it), 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
+1. Extract `OpenPak-Switch-Patcher-Boot-<tag>.zip` onto the SD card root. It needs [hekate](https://github.com/CTCaer/hekate/releases/tag/v6.5.6) (6.5.5 for 23.5.0, 6.5.6 for 23.6.0), [Atmosphère 1.12.3](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/1.12.3) (corrected build `5a18bc2f0`) in `/atmosphere/package3`, and firmware 23.0.0, 23.0.1, 23.5.0 or 23.6.0.
 2. Boot **OpenPak (emuMMC)** (or **OpenPak (sysMMC)** for sysNAND) from hekate's *More configs*.
 3. Install `OpenPak-Switch-Patcher-<tag>.nsp` with an NSP installer (DBI, Goldleaf, Tinfoil and the like).
 4. Start **OpenPak Switch Patcher** from HOME and select **OpenPak**.

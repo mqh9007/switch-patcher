@@ -3,6 +3,13 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
+## Unreleased
+
+- **Drop Switch firmware `22.5.0` support:** removed `22.5.0` from the firmware gate
+  (`source/installtrust.c`) and removed the `22.5.0` deprecation warning paths from `source/main.c`.
+  Supported firmware versions are now **`23.0.0`, `23.0.1`, `23.5.0` and `23.6.0`** (removal via
+  **Nintendo** remains allowed on any firmware).
+
 ## v0.5.2 — 2026-12-20
 
 - **Add `openpak_s3_private_xp` for Splatoon 3 (`0100C2500FC20000`, `v12.0.1`):**

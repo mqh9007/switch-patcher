@@ -6,11 +6,7 @@
 
 int main(void) {
     // Firmware gate: only an exact supported version passes.
-    assert(openpak_firmware_is_supported("22.5.0"));
-    assert(openpak_firmware_is_deprecated("22.5.0"));
-    assert(!openpak_firmware_is_deprecated("23.0.0"));
-    assert(!openpak_firmware_is_deprecated("23.6.0"));
-    assert(!openpak_firmware_is_deprecated(NULL));
+    assert(!openpak_firmware_is_supported("22.5.0"));
     assert(openpak_firmware_is_supported("23.0.0"));
     assert(openpak_firmware_is_supported("23.0.1"));
     assert(openpak_firmware_is_supported("23.5.0"));

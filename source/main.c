@@ -367,7 +367,6 @@ int main(void) {
     bool on = openpak_enabled();
     char firmware[64] = "";
     bool supported = openpak_firmware_supported(firmware, sizeof(firmware));
-    bool deprecated = openpak_firmware_is_deprecated(firmware);
     // Online check first, so what the tool would install is openpak.org's current set.
     render(OPENPAK_SERVER, on, current_mode(on), "Checking openpak.org for network updates...", false, false);
     openpak_network_refresh(net_note, sizeof(net_note));
@@ -394,8 +393,6 @@ int main(void) {
     // Reports saved by an earlier run (a crash, a failed setup) are offered now.
     bool asking = openpak_report_offer(status, sizeof(status), "OpenPak saved a problem report last time.");
     if (!status[0] && redirects_changed(ip)) snprintf(status, sizeof(status), "%s", REDIRECTS_CHANGED);
-    if (!status[0] && deprecated)
-        snprintf(status, sizeof(status), "Firmware %s warning: this is the last patcher to support it. Update to 23.x.", firmware);
 
     bool testing = false, repair = false, pending = false;
     diagnostics result = {0};
@@ -573,11 +570,8 @@ int main(void) {
                 on = want_openpak;
                 pending = confirm_reboot = true;
                 snprintf(status, sizeof(status),
-                         (want_openpak && deprecated)
-                             ? (again ? "%s updated. Warning: last patcher for 22.5.0. Reboot?"
-                                      : "%s selected. Warning: last patcher for 22.5.0. Reboot?")
-                             : (again ? "%s setup updated. Reboot to apply?"
-                                      : "%s selected. Reboot to apply?"),
+                         again ? "%s setup updated. Reboot to apply?"
+                               : "%s selected. Reboot to apply?",
                          item_labels[sel]);
                 // A warning, not a failure: everything else works, only store titles will not launch.
                 char kip[64];
