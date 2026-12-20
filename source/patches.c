@@ -20,6 +20,7 @@
 //   exefs_patches/openpak_among_us_dtls          — Among Us pins its Hazel DTLS trust to OpenPak's certificate
 //   exefs_patches/openpak_d2r_trust              — Diablo II: Resurrected trusts OpenPak's CA on its game server
 //   exefs_patches/openpak_pvz_ca                 — PvZ: Battle for Neighborville trusts OpenPak's CA for EA
+//   exefs_patches/openpak_mcd_key                — Minecraft Dungeons trusts OpenPak's RSA-4096 entitlements key
 //   (openpak_astro_key was removed again: the pak read recovered Astroneer's
 //   production pair, so unpatched consoles work; remove_superseded deletes it.)
 //
@@ -53,6 +54,12 @@
 // remove_superseded deletes its directory (update v2293760 build
 // 35DD08251AEDF2D208E594A0390157E9 and base v0 build
 // B707145B9C35A12A1D493F479B7F8538).
+// The PvZ CA patch is followed by the Minecraft Dungeons key patch (owner-approved 2026-12-20,
+// common/minecraft-dungeons tools/mcd-key-patch): the title verifies POST /entitlements/nintendo
+// RS256 JWTs against a 799-byte RSA-4096 public key PEM pinned in main's .rodata (0x633B893 in
+// memory, 0x633B993 header-included, update v1.17.0.0 build 13F573E3017996E41E3018A128EA6944).
+// The patch swaps only those 799 bytes for OpenPak's RSA-4096 public key; every instruction stays
+// as shipped.
 // All are keyed by build id: a console uses whichever file matches the build it is running,
 // so the whole set ships and the console picks. Without the browser one, no certificate we
 // install is ever consulted; without the News pair, News stays silent on OpenPak.
@@ -77,6 +84,8 @@ static const char *const patch_sets[][2] = {
      "/atmosphere/exefs_patches/openpak_d2r_trust"},
     {"romfs:/patches/exefs_patches/openpak_pvz_ca",
      "/atmosphere/exefs_patches/openpak_pvz_ca"},
+    {"romfs:/patches/exefs_patches/openpak_mcd_key",
+     "/atmosphere/exefs_patches/openpak_mcd_key"},
 };
 static const int patch_set_count = (int)(sizeof(patch_sets) / sizeof(patch_sets[0]));
 
