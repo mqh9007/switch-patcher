@@ -3,7 +3,7 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
-## Unreleased
+## v0.5.2 — 2026-12-20
 
 - **Add `openpak_s3_private_xp` for Splatoon 3 (`0100C2500FC20000`, `v12.0.1`):**
   - Shipped 69-byte `IPS32` ExeFS patch
