@@ -33,10 +33,9 @@
 // browser included, not only the services we answer for. That is the intended behaviour for this project's audience, and it is why
 // choosing Nintendo has to be a complete revert. See README.md.
 static openpak_rule builtin_rules[] = {
-    // The NAT check probes two addresses from one socket and reads the console's NAT
-    // type from what each saw. Both collapsing onto one address is a type it cannot
-    // determine, so the second responder names its own box.
-    {"nncs2-lp1.n.n.srv.nintendo.net", "145.241.228.207"},
+    // The deployment has one public address. The legacy two-server NAT probe is skipped
+    // by diagnostics; keep this exact host on the same address as the wildcard rule.
+    {"nncs2-lp1.n.n.srv.nintendo.net", "3.36.102.32"},
     // Every family the console reaches, each with its apex -- Nintendo's own, the
     // connection test's, and the third parties a title dials directly. OpenPak answers
     // on some and not yet on others; a console on OpenPak reaches OpenPak for all of them.

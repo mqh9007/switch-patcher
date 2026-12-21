@@ -1,0 +1,58 @@
+name: Fork build
+
+on:
+  push:
+    branches:
+      - codex/mqh9007-client
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjson-c-dev libssl-dev pkg-config build-essential
+
+      - name: Run host tests
+        run: make test
+
+      - name: Build NRO
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            mirror.gcr.io/devkitpro/devkita64:latest make APP_VERSION="dev-${GITHUB_SHA::7}"
+
+      - name: Build and verify boot ZIP
+        run: python3 tools/build-boot-zip.py --verify --out boot.zip
+
+      - name: Package Homebrew Menu test ZIP
+        run: python3 tools/build-homebrew-zip.py --out homebrew.zip
+
+      - name: Upload NRO
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-nro
+          path: switch-patcher.nro
+          if-no-files-found: error
+
+      - name: Upload boot ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-boot
+          path: boot.zip
+          if-no-files-found: error
+
+      - name: Upload Homebrew Menu test ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-homebrew
+          path: homebrew.zip
+          if-no-files-found: error

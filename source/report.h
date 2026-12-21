@@ -9,7 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define REPORT_URL       "https://openpak.org/api/v1/crash-reports"
+#define REPORT_URL       "https://mqh9007.ggff.net/api/v1/crash-reports"
 #define REPORT_QUEUE_MAX 8          // oldest reports are dropped past this
 #define REPORT_META_MAX  4096
 

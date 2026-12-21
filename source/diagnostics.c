@@ -14,6 +14,15 @@
 #include <switch.h>
 #endif
 
+// The low four bits belong to the legacy two-server probe. This bit records
+// that the deployed service does not implement that protocol.
+#define LEGACY_NAT_SKIPPED 16u
+#define NAT_SERVER_IP "3.36.102.32"
+
+static bool dns_acceptable(const diagnostics *d) {
+    return d->dns == DNS_DISTINCT || (d->dns == DNS_SAME && d->dns_configured_same);
+}
+
 const char *const diag_labels[DIAG_ROWS] = {"OpenPak hosts files",   "OpenPak certificate",
                                             "NAT server DNS",        "Network profile",
                                             "Sign-in configuration", "UDP server 1",
@@ -37,6 +46,8 @@ const char *diag_value(const diagnostics *d, int row) {
     }
     if (!d->online)
         return "Network unavailable";
+    if (row >= 5 && row <= 7 && (d->replies & LEGACY_NAT_SKIPPED))
+        return "Skipped";
     switch (row) {
     case 2:
         return dns[d->dns];
@@ -65,10 +76,12 @@ const char *diag_advice(const diagnostics *d) {
         return "Could not verify the OpenPak certificate. Reapply OpenPak and reboot.";
     if (!d->online)
         return "Connect to the internet and retry.";
-    if (d->dns != DNS_DISTINCT)
+    if (!dns_acceptable(d))
         return "Check DNS filters and competing network tools, then reboot and retry.";
     if (!d->profile || !d->auth)
-        return "Check status.openpak.org and retry on another network.";
+        return "Check mqh9007.ggff.net and retry on another network.";
+    if (d->replies & LEGACY_NAT_SKIPPED)
+        return "Legacy NAT probe skipped: the server does not support it. Peer connectivity is untested.";
     if (d->udp_error)
         return "Could not run the UDP test. Reconnect and retry.";
     if (d->replies != 15)
@@ -111,6 +124,8 @@ const char *diag_value_ui(const diagnostics *d, int row) {
     }
     if (!d->online)
         return openpak_tr(STR_DIAG_VAL_NET_UNAVAIL);
+    if (row >= 5 && row <= 7 && (d->replies & LEGACY_NAT_SKIPPED))
+        return openpak_tr(STR_DIAG_VAL_SKIPPED);
     switch (row) {
     case 2:
         return openpak_tr(dns[d->dns]);
@@ -141,10 +156,12 @@ const char *diag_advice_ui(const diagnostics *d) {
         return openpak_tr(STR_DIAG_ADV_CERT_ERR);
     if (!d->online)
         return openpak_tr(STR_DIAG_ADV_OFFLINE);
-    if (d->dns != DNS_DISTINCT)
+    if (!dns_acceptable(d))
         return openpak_tr(STR_DIAG_ADV_DNS);
     if (!d->profile || !d->auth)
         return openpak_tr(STR_DIAG_ADV_SERVICES);
+    if (d->replies & LEGACY_NAT_SKIPPED)
+        return openpak_tr(STR_DIAG_VAL_SKIPPED);
     if (d->udp_error)
         return openpak_tr(STR_DIAG_ADV_UDP_ERR);
     if (d->replies != 15)
@@ -182,7 +199,13 @@ static enum dns_result classify(uint32_t a, uint32_t b) {
     return a == b ? DNS_SAME : DNS_DISTINCT;
 }
 
-// All four destinations share one source socket. Never send to a DNS answer.
+static bool configured_same(uint32_t a, uint32_t b) {
+    uint32_t configured = ntohl(inet_addr(NAT_SERVER_IP));
+    return a == configured && b == configured;
+}
+
+#ifdef OPENPAK_HOST_TEST
+// Legacy protocol fixture: all four destinations share one source socket.
 // Type 1 returns the external port and address seen by that particular endpoint.
 static void probe(diagnostics *d, const uint32_t servers[2]) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -238,6 +261,7 @@ static void probe(diagnostics *d, const uint32_t servers[2]) {
     }
     close(fd);
 }
+#endif
 
 static enum cert_result classify_cert(uint32_t cert_id, uint32_t status, const void *der,
                                       size_t der_size, const void *expected, size_t expected_size) {
@@ -331,15 +355,18 @@ void diag_run(diagnostics *d) {
         return;
     d->online = true;
     if (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK) {
-        d->profile = reachable("https://openpak.org/api/v1/network/profile?platform=switch", "\"redirect\"");
-        d->auth = reachable("https://openpak.org/api/v1/auth/config", "\"turnstile\"");
+        d->profile = reachable("https://mqh9007.ggff.net/api/v1/network/profile?platform=switch", "\"redirect\"");
+        d->auth = reachable("https://mqh9007.ggff.net/api/v1/auth/config", "\"turnstile\"");
         curl_global_cleanup();
     }
     uint32_t a = resolve("nncs1-lp1.n.n.srv.nintendo.net");
     uint32_t b = resolve("nncs2-lp1.n.n.srv.nintendo.net");
     d->dns = classify(a, b);
-    uint32_t servers[] = {inet_addr("145.241.199.19"), inet_addr("145.241.228.207")};
-    probe(d, servers);
+    d->dns_configured_same = configured_same(a, b);
+    // The deployed coturn listener (UDP 22900) does not speak the legacy
+    // 10025/10125 protocol. A single STUN endpoint cannot test destination
+    // dependent mapping, so do not infer NAT behavior from it.
+    d->replies = LEGACY_NAT_SKIPPED;
     socketExit();
 }
 #endif

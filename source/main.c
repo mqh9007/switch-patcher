@@ -33,7 +33,7 @@
 // OpenPak's server, baked in: the point of this tool is that nobody has to look an address
 // up. Override at build time with -DOPENPAK_SERVER=\"1.2.3.4\".
 #ifndef OPENPAK_SERVER
-#define OPENPAK_SERVER "145.241.199.19"
+#define OPENPAK_SERVER "3.36.102.32"
 #endif
 
 // openpak.org's dark theme.

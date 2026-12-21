@@ -7,6 +7,7 @@ enum cert_result { CERT_SKIPPED, CERT_ACTIVE, CERT_INACTIVE, CERT_PROBE_ERROR };
 enum dns_result { DNS_SKIPPED, DNS_FAILED, DNS_SAME, DNS_DISTINCT, DNS_BLOCKED };
 typedef struct {
     bool enabled, hosts_ok, reboot, online, profile, auth, udp_error, changed;
+    bool dns_configured_same;
     enum cert_result cert;
     enum dns_result dns;
     unsigned replies;
