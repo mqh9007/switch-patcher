@@ -22,6 +22,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libjson-c-dev libssl-dev pkg-config build-essential
 
+      - name: Refresh game trust patches for this CA
+        run: python3 tools/refresh-d2r-ca.py
+
       - name: Run host tests
         run: make test
 

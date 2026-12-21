@@ -1,6 +1,6 @@
 // Failure reports: when this tool fails — an install or remove that stopped, a hosts or patch
 // write that did not land, a crash — it keeps a small report on the SD card and asks before
-// sending it to openpak.org. Nothing leaves the console without the user saying yes (once, or
+// sending it to the configured website. Nothing leaves the console without the user saying yes (once, or
 // "always").
 //
 // This half is pure: the meta JSON, the multipart body, the on-SD queue and the consent
