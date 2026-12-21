@@ -18,6 +18,7 @@ OpenPak's Switch Patcher.
 - Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate (so consoles with `blank_prodinfo_emummc=1`, `blank_prodinfo_sysmmc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`), and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 - Installs `/atmosphere/config/openpak/qlaunch_brand.bin` so OpenPak's `ams_mitm` overrides the HOME menu eShop and Nintendo Switch Online buttons (**OpenPak eShop** and **OpenPak Community**), the eShop loading screen, and the Community message notification toast purely in memory without touching NAND or overwriting custom NXThemes. Selecting Nintendo removes it.
+- Detects the console's system language at startup (`setGetSystemLanguage` / `setMakeLanguage`) and localizes the UI across all Switch system languages (English, Japanese, French, German, Italian, Spanish, Simplified Chinese, Traditional Chinese, Korean, Dutch, Portuguese, and Russian, including regional variants) with an English fallback, loading the matching system shared-font stack (`plGetSharedFont`) for Latin, Cyrillic, and CJK glyphs. Saved `/switch/openpak/diagnostics.txt` reports remain in canonical English for support.
 
 ## Horizon-OC
 

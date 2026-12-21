@@ -1,4 +1,6 @@
+#ifndef OPENPAK_HOST_TEST
 #define OPENPAK_HOST_TEST
+#endif
 #define OPENPAK_VERSION "test"
 #include "diagnostics.c"
 #include <assert.h>
@@ -119,5 +121,15 @@ int main(int argc, char **argv) {
            strstr(report, "OpenPak certificate: Active\n"));
     d.changed = false;
     assert(strstr(diag_advice(&d), "passed"));
+
+    openpak_i18n_set(OPENPAK_LANG_DE);
+    assert(strcmp(diag_label_ui(0), "OpenPak Hosts-Dateien") == 0);
+    assert(strcmp(diag_value_ui(&d, 1), "Aktiv") == 0);
+    assert(strstr(diag_advice_ui(&d), "Prüfung bestanden") != NULL);
+    diag_report(&d, report, sizeof(report));
+    assert(strstr(report, "OpenPak hosts files: Match\n") != NULL);
+    assert(strstr(report, "OpenPak certificate: Active\n") != NULL);
+    openpak_i18n_set(OPENPAK_LANG_EN);
+
     puts("diagnostics tests passed");
 }

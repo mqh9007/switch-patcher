@@ -2,6 +2,7 @@
 #include "netfetch.h"
 #include "ceiling.h"
 #include "hosts.h"
+#include "i18n.h"
 
 #include <curl/curl.h>
 #include <stdarg.h>
@@ -93,7 +94,7 @@ void openpak_network_refresh(char *note, int notelen) {
 
     // Not connected: say so at once rather than waiting out two timeouts.
     if (!openpak_connected() || R_FAILED(socketInitializeDefault())) {
-        snprintf(note, notelen, "Offline: using the saved OpenPak network rules.");
+        snprintf(note, notelen, "%s", openpak_tr(STR_NET_OFFLINE));
         logline(log, "no network: nothing fetched");
         if (log) fclose(log);
         openpak_policy_reload();
@@ -140,7 +141,7 @@ void openpak_network_refresh(char *note, int notelen) {
         free(profile);
     } else {
         logline(log, "profile not fetched (%s); keeping the saved copy", err);
-        snprintf(note, notelen, "Could not reach openpak.org: using the saved OpenPak network rules.");
+        snprintf(note, notelen, "%s", openpak_tr(STR_NET_UNREACHABLE));
     }
 
     curl_global_cleanup();

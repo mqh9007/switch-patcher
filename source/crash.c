@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "crash.h"
+#include "i18n.h"
 #include "installtrust.h"
 
 #include <curl/curl.h>
@@ -131,7 +132,7 @@ int openpak_report_send_all(char *msg, int msglen) {
     int n = report_queue_list(REPORT_DIR, names, REPORT_QUEUE_MAX), sent = 0;
     char err[96] = "";
     if (R_FAILED(socketInitializeDefault())) {
-        snprintf(msg, msglen, "Report not sent: no network");
+        snprintf(msg, msglen, "%s", openpak_tr(STR_REPORT_NO_NET));
         return 0;
     }
     curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -146,27 +147,27 @@ int openpak_report_send_all(char *msg, int msglen) {
     }
     curl_global_cleanup();
     socketExit();
-    if (sent == n) snprintf(msg, msglen, "Report sent. Thank you.");
-    else snprintf(msg, msglen, "Report not sent (%s). It will be offered again.", err);
+    if (sent == n) snprintf(msg, msglen, "%s", openpak_tr(STR_REPORT_SENT));
+    else snprintf(msg, msglen, openpak_tr(STR_REPORT_NOT_SENT), err);
     return sent;
 }
 
 bool openpak_report_offer(char *status, int len, const char *lead) {
     if (!openpak_report_pending()) return false;
-    char first[192];
+    char first[384];
     snprintf(first, sizeof(first), "%s", lead);
     switch (openpak_report_consent()) {
     case REPORT_NEVER:
         openpak_report_discard_all();
         return false;
     case REPORT_ALWAYS: {
-        char note[128];
+        char note[256];
         openpak_report_send_all(note, sizeof(note));
         snprintf(status, len, "%s  %s", first, note);
         return false;
     }
     default:
-        snprintf(status, len, "%s  Send a report to OpenPak?", first);
+        snprintf(status, len, openpak_tr(STR_REPORT_PROMPT_SEND), first);
         return true;
     }
 }
