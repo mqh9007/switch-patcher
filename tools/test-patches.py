@@ -220,6 +220,7 @@ check(not os.path.exists(os.path.join(d2r_dir, "DB0507F36B84200AC05F75D76ED5026F
 for label, bid, want_off, want_size in (
     ("base", "4DE22400C997ED2373F0643E9FE9B079DB0E8D72", 0x1B00133, 4741),
     ("v1.0.34.0", "DB0507F36B84200AC05F75D76ED5026F903E6C90", 0x1D6549A, 13093),
+    ("v1.0.35.0", "721F42EA94FE5F6F1AF00BA3836032A88FB576DC", 0x1D6C7CE, 13093),
 ):
     d2r_ips = os.path.join(d2r_dir, bid + ".ips")
     check(os.path.exists(d2r_ips), f"openpak_d2r_trust {label} ({bid}) IPS missing")

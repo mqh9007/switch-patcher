@@ -93,10 +93,11 @@ with its own OpenSSL and trusts only a CA bundle built into the game, which no c
 certificate can extend. So selecting **OpenPak** also installs
 `exefs_patches/openpak_d2r_trust`. It is the documented D2R exception to "no game patches"
 (owner decision, 2026-09-30 and 2026-10-24): a data-only IPS that replaces that bundle with
-OpenPak's CA and leaves every instruction as shipped. It covers two build ids: the base game
-`4DE22400C997ED2373F0643E9FE9B079DB0E8D72` and the update v1.0.34
-`DB0507F36B84200AC05F75D76ED5026F903E6C90`. The files come from
-`platforms/switch/games/battlenet/tools/d2r-trust`; regenerate both there when the CA changes.
+OpenPak's CA and leaves every instruction as shipped. It covers three build ids: the base game
+`4DE22400C997ED2373F0643E9FE9B079DB0E8D72`, update v1.0.34
+`DB0507F36B84200AC05F75D76ED5026F903E6C90`, and update v1.0.35
+`721F42EA94FE5F6F1AF00BA3836032A88FB576DC`. The files come from
+`platforms/switch/games/battlenet/tools/d2r-trust`; regenerate them there when the CA changes.
 Installing also deletes the hand-copied `exefs_patches/openpak-d2r/` files from before this
 release. Selecting Nintendo removes both.
 
