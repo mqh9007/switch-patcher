@@ -64,7 +64,7 @@ int main(void) {
     // nncs2-lp1 override must appear AFTER it so dns_mitm (last-match-wins) routes nncs2 to the
     // second NAT-check responder.
     const char *wild = strstr(after, "10.0.0.7 *.nintendo.net\n");
-    const char *nncs2 = strstr(after, "3.36.102.32 nncs2-lp1.n.n.srv.nintendo.net\n");
+    const char *nncs2 = strstr(after, "15.165.238.54 nncs2-lp1.n.n.srv.nintendo.net\n");
     assert(wild && nncs2 && nncs2 > wild);
     assert(openpak_glob("*.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));   // the matcher itself
     assert(!openpak_glob("*.s.n.srv.nintendo.net", "nncs1-%.n.n.srv.nintendo.net"));
@@ -79,7 +79,7 @@ int main(void) {
     after = read_all(emu);
     assert(!strstr(after, "*nintendo.*") && !strstr(after, "127.0.0.1"));
     assert(strstr(after, "10.0.0.7 *.nintendo.net\n"));
-    assert(strstr(after, "3.36.102.32 nncs2-lp1.n.n.srv.nintendo.net\n"));
+    assert(strstr(after, "15.165.238.54 nncs2-lp1.n.n.srv.nintendo.net\n"));
     assert(strcmp(read_all(emubak), hats) == 0);
 
     // Enabling twice must replace the block and keep the original .bak untouched.
