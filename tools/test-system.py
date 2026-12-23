@@ -46,10 +46,10 @@ if a.old_store_package3:
     OLD_STORE['206daf3ce38328c616163f9ffe7f3c351bcba65232432a1b84eb5265a1bcde9e']=(1,a.old_store_package3)
 # What the builder makes from the official 1.12.3 package (sha a5b37d0a…): ams_mitm alone, and
 # ams_mitm (with bsd_mitm) + Loader + fusee.
-PREVIOUS_SHA='85d7e1838f59fb5310cd1b74b343795649ac7df5bb0525ff7f5f503abb7a897f'
-STORE_SHA='e6860e016d5f424ee93ecfffd12c1e56a519369e24d697da617d7ded72dc5db5'
+PREVIOUS_SHA='7b1be0c91f30f9865e86b4493843d81c3d78bc35b46d1f7b5451db198ba8c500'
+STORE_SHA='e2d303d3e03b475c2dc138ea9790b7b9e01526f857518971287ce5d42d325161'
 assert (repo/'romfs/mark.rgba').stat().st_size == 56*56*4, 'run tools/render-icon.sh'
-assert (repo/'romfs/qlaunch_brand.bin').stat().st_size == 49372, 'run tools/render-qlaunch-brand.py'
+assert (repo/'romfs/qlaunch_brand.bin').stat().st_size == 49952, 'run tools/render-qlaunch-brand.py'
 with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     tmp=Path(directory)
     stub=tmp/'root.c';stub.write_text('const char *openpak_root = "";\n')
@@ -70,6 +70,12 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     api.openpak_package_build.argtypes=[c.c_void_p,c.c_size_t,c.c_void_p,c.c_size_t,c.c_void_p,c.c_size_t,c.c_void_p,c.c_size_t]
     api.openpak_package_outdated.restype=c.c_int
     api.openpak_package_outdated.argtypes=[]
+    api.openpak_stock_package_check.restype=c.c_int
+    api.openpak_stock_package_check.argtypes=[c.c_char_p,c.c_int]
+    class HomeInfo(c.Structure):
+        _fields_=[('kind',c.c_int),('name',c.c_char*48),('qlaunch_exefs',c.c_bool),('qlaunch_romfs',c.c_bool),('overlay_romfs',c.c_bool)]
+    api.openpak_custom_home_detect.restype=None
+    api.openpak_custom_home_detect.argtypes=[c.POINTER(HomeInfo)]
     api.openpak_boot_build.restype=c.c_bool
     api.openpak_boot_build.argtypes=[c.c_void_p,c.c_size_t,c.POINTER(c.c_void_p),c.POINTER(c.c_size_t)]
     libc=c.CDLL(None);libc.free.argtypes=[c.c_void_p]
@@ -112,6 +118,50 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
     assert api.openpak_store_is_ours(result,len(result),ca,len(ca))              # our overlay read back
     assert not api.openpak_store_is_ours(result,len(result),b'other cert',10)   # someone else's CA in 1033
     print('PASS: certificate bounds, duplicate IDs, preservation, unsupported package rejection, overlay recognised')
+    stock_root=tmp/'stock-check';(stock_root/'atmosphere').mkdir(parents=True)
+    stock_root_bytes=str(stock_root).encode();c.c_char_p.in_dll(api,'openpak_root').value=stock_root_bytes
+    sver=c.create_string_buffer(32)
+    assert api.openpak_stock_package_check(sver,32)==1 and sver.value==b''      # OPENPAK_STOCK_MISSING
+    assert api.openpak_stock_package_check(None,0)==1
+    (stock_root/'atmosphere/package3').write_bytes(b'short')
+    assert api.openpak_stock_package_check(sver,32)==2 and sver.value==b''      # OPENPAK_STOCK_WRONG_SIZE
+    (stock_root/'atmosphere/package3').write_bytes(b'x'*0x800000)
+    assert api.openpak_stock_package_check(sver,32)==4 and sver.value==b''      # OPENPAK_STOCK_CUSTOM
+    if a.package3:
+        (stock_root/'atmosphere/package3').write_bytes(a.package3.read_bytes())
+        assert api.openpak_stock_package_check(sver,32)==0 and sver.value==b'1.12.3'
+    old122=scratch/'ams-1.12.2/sd/atmosphere/package3'
+    if old122.is_file():
+        (stock_root/'atmosphere/package3').write_bytes(old122.read_bytes())
+        assert api.openpak_stock_package_check(sver,32)==3 and sver.value==b'1.12.2'
+    print('PASS: stock Atmosphere package3 preflight check (missing, wrong size, custom, official, outdated)')
+    # Custom HOME menu / theme preflight detection (CardsNX, uLaunch, 2on1 UI, NXThemes, overlayDisp).
+    hinfo=HomeInfo()
+    def detect_home(root_dir):
+        rb=str(root_dir).encode();c.c_char_p.in_dll(api,'openpak_root').value=rb
+        api.openpak_custom_home_detect(c.byref(hinfo))
+        return hinfo.kind,hinfo.name,hinfo.qlaunch_exefs,hinfo.qlaunch_romfs,hinfo.overlay_romfs
+    hroot=tmp/'home-stock';(hroot/'atmosphere/contents/0100000000001000/romfs').mkdir(parents=True)
+    (hroot/'atmosphere/contents/0100000000001000/romfs_metadata.bin').write_bytes(b'meta')
+    assert detect_home(hroot)==(0,b'Stock HOME',False,False,False)               # metadata + empty romfs ignored
+    (hroot/'atmosphere/contents/0100000000001000/romfs/lyt').mkdir()
+    assert detect_home(hroot)==(1,b'Custom HOME theme',False,True,False)
+    (hroot/'switch').mkdir();(hroot/'switch/2on1-installer.nro').write_bytes(b'nro')
+    (hroot/'atmosphere/contents/010000000000100c/romfs/lyt').mkdir(parents=True)
+    assert detect_home(hroot)==(1,b'2on1 UI',False,True,True)
+    hroot2=tmp/'home-ovl';(hroot2/'atmosphere/contents/010000000000100c/romfs.bin').parent.mkdir(parents=True)
+    (hroot2/'atmosphere/contents/010000000000100c/romfs.bin').write_bytes(b'bin')
+    assert detect_home(hroot2)==(1,b'Custom notification overlay',False,False,True)
+    hroot3=tmp/'home-cards';(hroot3/'atmosphere/contents/0100000000001000').mkdir(parents=True)
+    (hroot3/'atmosphere/contents/0100000000001000/exefs.nsp').write_bytes(b'nsp')
+    assert detect_home(hroot3)==(2,b'Custom HOME menu',True,False,False)
+    (hroot3/'switch/NXToggle').mkdir(parents=True)
+    assert detect_home(hroot3)==(2,b'CardsNX',True,False,False)
+    hroot4=tmp/'home-ulaunch';(hroot4/'atmosphere/contents/0100000000001000/exefs').mkdir(parents=True)
+    (hroot4/'atmosphere/contents/0100000000001000/exefs/main').write_bytes(b'main')
+    (hroot4/'ulaunch').mkdir()
+    assert detect_home(hroot4)==(2,b'uLaunch',True,False,False)
+    print('PASS: custom HOME preflight detection (stock, empty romfs, NXThemes, 2on1 UI, overlay, CardsNX, uLaunch)')
     def boot_transform(data):
         out=c.c_void_p();size=c.c_size_t()
         ok=api.openpak_boot_build(data,len(data),c.byref(out),c.byref(size))
@@ -697,9 +747,23 @@ with tempfile.TemporaryDirectory(prefix='openpak-system-test-') as directory:
         assert not qmeta.exists() and not qmeta.parent.exists()
         assert saved_cert.read_bytes()==cert1 and saved_key.read_bytes()==key1
         assert cexo.read_bytes()==exo_blank
-        # Re-enabling preserves the exact same console cert/key (stable DauthID) and keeps user NXThemes on remove.
+        # Re-enabling on the same console preserves the exact same cert/key (stable DauthID) and keeps user NXThemes on remove.
         assert api.openpak_system_install(err,256),err.value
         assert live_cert.read_bytes()==cert1 and live_key.read_bytes()==key1 and brand_live.exists()
+        assert (cstate/'ssl_client.bind').exists() and len((cstate/'ssl_client.bind').read_bytes())==64
+        # Copying the SD card / pack (even with ssl_client.bind) to a different Switch (different ECID) must regenerate a unique cert.
+        dev_id=c.c_uint64.in_dll(api,'openpak_test_device_id')
+        orig_dev_id=dev_id.value
+        dev_id.value=0x8877665544332211
+        assert api.openpak_system_install(err,256),err.value
+        cert2=saved_cert.read_bytes();key2=saved_key.read_bytes()
+        assert cert2!=cert1 and key2!=key1 and live_cert.read_bytes()==cert2 and live_key.read_bytes()==key2
+        # Unbound cert (e.g. from a third-party SD pack without .bind) must also be regenerated.
+        (cstate/'ssl_client.bind').unlink()
+        assert api.openpak_system_install(err,256),err.value
+        cert3=saved_cert.read_bytes()
+        assert cert3!=cert2 and (cstate/'ssl_client.bind').exists()
+        dev_id.value=orig_dev_id
         theme_file=croot/'atmosphere/contents/0100000000001000/romfs/lyt/ResidentMenu.szs'
         theme_file.parent.mkdir(parents=True,exist_ok=True);theme_file.write_bytes(b'user-theme')
         qmeta.write_bytes(b'theme-meta')

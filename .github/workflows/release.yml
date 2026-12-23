@@ -124,6 +124,12 @@ jobs:
           else
             echo "no resolved bundle; building on the compiled fallback (disabled path)"
           fi
+      - name: Fetch pinned Borealis UI library
+        run: |
+          set -e
+          rm -rf external/borealis
+          git clone --filter=blob:none --no-checkout https://github.com/xfangfang/borealis.git external/borealis
+          git -C external/borealis checkout 8eb473b0fe179c4987152b6748ab4365968d9b10
       - name: Build the program
         run: |
           set -e

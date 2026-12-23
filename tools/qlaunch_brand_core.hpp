@@ -20,7 +20,8 @@
 namespace openpak::qlaunch_brand {
 
     inline constexpr char     BrandMagic[4]       = {'O', 'P', 'Q', 'B'};
-    inline constexpr uint32_t BrandVersion        = 3;
+    inline constexpr uint32_t BrandVersionV3      = 3;
+    inline constexpr uint32_t BrandVersion        = 4;
     inline constexpr uint32_t FlagShopIcon        = 1u << 0;
     inline constexpr uint32_t FlagLhubIcon        = 1u << 1;
     inline constexpr uint32_t FlagShopLabel       = 1u << 2;
@@ -28,6 +29,7 @@ namespace openpak::qlaunch_brand {
     inline constexpr uint32_t FlagLhubColors      = 1u << 4;
     inline constexpr uint32_t FlagLionLogos       = 1u << 5;
     inline constexpr uint32_t FlagOverlayMsg      = 1u << 6;
+    inline constexpr uint32_t FlagSplayBrand      = 1u << 7;
 
     inline constexpr size_t   ShopBc4Size         = 1024;
     inline constexpr size_t   LhubBc1Size         = 2048;
@@ -35,9 +37,11 @@ namespace openpak::qlaunch_brand {
     inline constexpr size_t   LionHomeBc1Size     = 11264;
     inline constexpr size_t   LionFullBc1Size     = 30720;
     inline constexpr size_t   OverlayBadgeBc3Size = 4096;
-    inline constexpr size_t   BrandFileSize       = 16 + ShopBc4Size + LhubBc1Size + LabelMaxBytes * 2
+    inline constexpr size_t   SplayBc4Size        = 512;
+    inline constexpr size_t   BrandFileSizeV3     = 16 + ShopBc4Size + LhubBc1Size + LabelMaxBytes * 2
                                                   + 4 + 4 + 4 + LionHomeBc1Size + LionFullBc1Size
                                                   + LabelMaxBytes + OverlayBadgeBc3Size;
+    inline constexpr size_t   BrandFileSize       = BrandFileSizeV3 + SplayBc4Size + LabelMaxBytes + 4;
     inline constexpr size_t   MaxUncompBytes   = 2u * 1024u * 1024u;
 
     struct BrandPayload {
@@ -53,6 +57,9 @@ namespace openpak::qlaunch_brand {
         uint8_t  lion_full_bc1[LionFullBc1Size];
         char     overlay_msg_label[LabelMaxBytes];
         uint8_t  overlay_badge_bc3[OverlayBadgeBc3Size];
+        uint8_t  splay_bc4[SplayBc4Size];
+        char     splay_label[LabelMaxBytes];
+        uint8_t  splay_fg_rgba[4];
     };
 
     struct Allocator {
@@ -171,7 +178,7 @@ namespace openpak::qlaunch_brand {
     } // namespace detail
 
     inline bool ValidateBrandBlob(const uint8_t *data, size_t size, BrandPayload *out) {
-        if (data == nullptr || size != BrandFileSize) {
+        if (data == nullptr || (size != BrandFileSize && size != BrandFileSizeV3)) {
             return false;
         }
         if (std::memcmp(data, BrandMagic, 4) != 0) {
@@ -180,10 +187,12 @@ namespace openpak::qlaunch_brand {
         const uint32_t version = detail::ReadU32LE(data + 4);
         const uint32_t flags   = detail::ReadU32LE(data + 8);
         const uint32_t crc     = detail::ReadU32LE(data + 12);
-        if (version != BrandVersion) {
+        const bool is_v4 = (version == BrandVersion && size == BrandFileSize);
+        const bool is_v3 = (version == BrandVersionV3 && size == BrandFileSizeV3);
+        if (!is_v4 && !is_v3) {
             return false;
         }
-        if (detail::Crc32(data + 16, BrandFileSize - 16) != crc) {
+        if (detail::Crc32(data + 16, size - 16) != crc) {
             return false;
         }
         const char *shop_lbl = reinterpret_cast<const char *>(data + 16 + ShopBc4Size + LhubBc1Size);
@@ -195,8 +204,15 @@ namespace openpak::qlaunch_brand {
             std::memchr(ovl_lbl, 0, LabelMaxBytes) == nullptr) {
             return false;
         }
+        if (is_v4) {
+            const char *splay_lbl = reinterpret_cast<const char *>(data + BrandFileSizeV3 + SplayBc4Size);
+            if (std::memchr(splay_lbl, 0, LabelMaxBytes) == nullptr) {
+                return false;
+            }
+        }
         if (out != nullptr) {
-            out->flags = flags;
+            std::memset(out, 0, sizeof(*out));
+            out->flags = is_v4 ? flags : (flags & ~FlagSplayBrand);
             size_t ofs = 16;
             std::memcpy(out->shop_bc4, data + ofs, ShopBc4Size); ofs += ShopBc4Size;
             std::memcpy(out->lhub_bc1, data + ofs, LhubBc1Size); ofs += LhubBc1Size;
@@ -208,7 +224,12 @@ namespace openpak::qlaunch_brand {
             std::memcpy(out->lion_home_bc1, data + ofs, LionHomeBc1Size); ofs += LionHomeBc1Size;
             std::memcpy(out->lion_full_bc1, data + ofs, LionFullBc1Size); ofs += LionFullBc1Size;
             std::memcpy(out->overlay_msg_label, data + ofs, LabelMaxBytes); ofs += LabelMaxBytes;
-            std::memcpy(out->overlay_badge_bc3, data + ofs, OverlayBadgeBc3Size);
+            std::memcpy(out->overlay_badge_bc3, data + ofs, OverlayBadgeBc3Size); ofs += OverlayBadgeBc3Size;
+            if (is_v4) {
+                std::memcpy(out->splay_bc4, data + ofs, SplayBc4Size); ofs += SplayBc4Size;
+                std::memcpy(out->splay_label, data + ofs, LabelMaxBytes); ofs += LabelMaxBytes;
+                std::memcpy(out->splay_fg_rgba, data + ofs, 4);
+            }
         }
         return true;
     }
@@ -371,7 +392,7 @@ namespace openpak::qlaunch_brand {
     }
 
     inline bool PatchResidentMenuSarcInPlace(uint8_t *sarc, size_t sarc_size, const BrandPayload &brand) {
-        if ((brand.flags & (FlagShopIcon | FlagLhubIcon)) == 0) {
+        if ((brand.flags & (FlagShopIcon | FlagLhubIcon | FlagSplayBrand)) == 0) {
             return false;
         }
         if (sarc == nullptr || sarc_size < 0x20 || std::memcmp(sarc, "SARC", 4) != 0) {
@@ -399,12 +420,14 @@ namespace openpak::qlaunch_brand {
             return false;
         }
 
-        uint8_t *bntx     = nullptr;
-        size_t   bntx_len = 0;
-        uint8_t *lr_bflyt   = nullptr;
-        size_t   lr_len     = 0;
-        uint8_t *shop_bflyt = nullptr;
-        size_t   shop_len   = 0;
+        uint8_t *bntx        = nullptr;
+        size_t   bntx_len    = 0;
+        uint8_t *lr_bflyt    = nullptr;
+        size_t   lr_len      = 0;
+        uint8_t *shop_bflyt  = nullptr;
+        size_t   shop_len    = 0;
+        uint8_t *splay_bflyt = nullptr;
+        size_t   splay_len   = 0;
         for (uint16_t i = 0; i < node_count; ++i) {
             const uint8_t *node   = sarc + nodes_off + static_cast<size_t>(i) * 16u;
             const uint32_t attrs  = detail::ReadU32LE(node + 4);
@@ -434,6 +457,9 @@ namespace openpak::qlaunch_brand {
             } else if (std::strcmp(fname, "blyt/RdtBtnShop.bflyt") == 0) {
                 shop_bflyt = sarc + data_off + nstart;
                 shop_len   = static_cast<size_t>(nend - nstart);
+            } else if (std::strcmp(fname, "blyt/RdtBtnSplay.bflyt") == 0) {
+                splay_bflyt = sarc + data_off + nstart;
+                splay_len   = static_cast<size_t>(nend - nstart);
             }
         }
         if (bntx == nullptr || bntx_len < 0x40 || std::memcmp(bntx, "BNTX\0\0\0\0", 8) != 0) {
@@ -469,11 +495,13 @@ namespace openpak::qlaunch_brand {
             }
             const char *tname = reinterpret_cast<const char *>(bntx + name_ptr + 2u);
 
-            const bool is_shop = ((brand.flags & FlagShopIcon) != 0) &&
-                                 nlen == 12u && std::memcmp(tname, "RdtIcoShop^s", 12) == 0;
-            const bool is_lhub = ((brand.flags & FlagLhubIcon) != 0) &&
-                                 nlen == 13u && std::memcmp(tname, "RdtIcoLR_00^s", 13) == 0;
-            if (!is_shop && !is_lhub) {
+            const bool is_shop  = ((brand.flags & FlagShopIcon) != 0) &&
+                                  nlen == 12u && std::memcmp(tname, "RdtIcoShop^s", 12) == 0;
+            const bool is_lhub  = ((brand.flags & FlagLhubIcon) != 0) &&
+                                  nlen == 13u && std::memcmp(tname, "RdtIcoLR_00^s", 13) == 0;
+            const bool is_splay = ((brand.flags & FlagSplayBrand) != 0) &&
+                                  nlen == 22u && std::memcmp(tname, "RdtIcoHomeSplayFrame^s", 22) == 0;
+            if (!is_shop && !is_lhub && !is_splay) {
                 continue;
             }
 
@@ -505,6 +533,13 @@ namespace openpak::qlaunch_brand {
                     detail::WriteU32LE(brti_mut + 0x1C, 0x1a01u);      // BC1_UNORM (full-color)
                     detail::WriteU32LE(brti_mut + 0x58, 0x05040302u);  // comp_sel = R,G,B,A
                     std::memcpy(bntx + mip0_off, brand.lhub_bc1, LhubBc1Size);
+                    ++patched;
+                }
+            } else if (is_splay) {
+                if (w == 20u && h == 32u && fmt == 0x1d01u && mip_cnt == 1u &&
+                    tile_mode == 0u && bh_log2 == 0u && img_size == SplayBc4Size &&
+                    mip0_off <= bntx_len && bntx_len - mip0_off >= SplayBc4Size) {
+                    std::memcpy(bntx + mip0_off, brand.splay_bc4, SplayBc4Size);
                     ++patched;
                 }
             }
@@ -588,6 +623,64 @@ namespace openpak::qlaunch_brand {
                     const char *pname = reinterpret_cast<const char *>(sec + 12);
                     detach_usd1 = (std::strncmp(pname, "P_Pict", 24) == 0 ||
                                    std::strncmp(pname, "P_Effect", 24) == 0);
+                } else if (std::memcmp(sec, "usd1", 4) == 0 && detach_usd1 && ssz >= 12u) {
+                    const uint16_t ucnt = detail::ReadU16LE(sec + 8);
+                    for (uint16_t u = 0; u < ucnt && 12u + static_cast<size_t>(u) * 12u + 12u <= ssz; ++u) {
+                        const size_t eoff = 12u + static_cast<size_t>(u) * 12u;
+                        const int32_t nrel = static_cast<int32_t>(detail::ReadU32LE(sec + eoff));
+                        if (nrel <= 0) continue;
+                        const size_t noff = eoff + static_cast<size_t>(nrel);
+                        if (noff >= ssz) continue;
+                        const void *nul = std::memchr(sec + noff, 0, ssz - noff);
+                        if (nul == nullptr) continue;
+                        const char *uname = reinterpret_cast<const char *>(sec + noff);
+                        if (std::strcmp(uname, "C_W") == 0 || std::strcmp(uname, "C_Id") == 0 || std::strcmp(uname, "C_TI") == 0) {
+                            sec[noff] = static_cast<uint8_t>('X');
+                        }
+                    }
+                    detach_usd1 = false;
+                } else if (std::memcmp(sec, "pan1", 4) == 0) {
+                    detach_usd1 = false;
+                }
+                pos += ssz;
+            }
+        }
+
+        // Recolor RdtBtnSplay (P_Pict_00 star icon & P_Effect ripple) to OpenPak Rewards Gold
+        // (splay_fg_rgba), detach their ColorTable C_W/C_Id/C_TI entries, and hide the 3 GameShare
+        // wave sprites (P_Pict_01, P_Pict_02, P_Pict_03) while leaving P_PictBase theme-aware.
+        if ((brand.flags & FlagSplayBrand) != 0 &&
+            splay_bflyt != nullptr && splay_len >= 0x20 && std::memcmp(splay_bflyt, "FLYT", 4) == 0) {
+            const uint16_t b_hdr = detail::ReadU16LE(splay_bflyt + 6);
+            const uint16_t b_cnt = detail::ReadU16LE(splay_bflyt + 16);
+            size_t pos = b_hdr;
+            bool detach_usd1 = false;
+            for (uint16_t s = 0; s < b_cnt && pos + 8u <= splay_len; ++s) {
+                const uint32_t ssz = detail::ReadU32LE(splay_bflyt + pos + 4);
+                if (ssz < 8u || pos + ssz > splay_len) break;
+                uint8_t *sec = splay_bflyt + pos;
+                if (std::memcmp(sec, "mat1", 4) == 0 && ssz >= 12u) {
+                    const uint16_t mcnt = detail::ReadU16LE(sec + 8);
+                    for (uint16_t m = 0; m < mcnt && 12u + static_cast<size_t>(m) * 4u + 4u <= ssz; ++m) {
+                        const uint32_t moff = detail::ReadU32LE(sec + 12u + static_cast<size_t>(m) * 4u);
+                        if (moff + 44u > ssz) continue;
+                        uint8_t *mat = sec + moff;
+                        if (std::strncmp(reinterpret_cast<const char *>(mat), "P_Pict_00", 28) == 0 ||
+                            std::strncmp(reinterpret_cast<const char *>(mat), "P_Effect", 28) == 0) {
+                            std::memcpy(mat + 40, brand.splay_fg_rgba, 4);
+                        }
+                    }
+                } else if (std::memcmp(sec, "pic1", 4) == 0 && ssz >= 84u) {
+                    const char *pname = reinterpret_cast<const char *>(sec + 12);
+                    detach_usd1 = (std::strncmp(pname, "P_Pict_00", 24) == 0 ||
+                                   std::strncmp(pname, "P_Effect", 24) == 0);
+                    if (std::strncmp(pname, "P_Pict_01", 24) == 0 ||
+                        std::strncmp(pname, "P_Pict_02", 24) == 0 ||
+                        std::strncmp(pname, "P_Pict_03", 24) == 0) {
+                        sec[8] &= static_cast<uint8_t>(~0x01u);
+                        detail::WriteF32LE(sec + 76, 0.0f);
+                        detail::WriteF32LE(sec + 80, 0.0f);
+                    }
                 } else if (std::memcmp(sec, "usd1", 4) == 0 && detach_usd1 && ssz >= 12u) {
                     const uint16_t ucnt = detail::ReadU16LE(sec + 8);
                     for (uint16_t u = 0; u < ucnt && 12u + static_cast<size_t>(u) * 12u + 12u <= ssz; ++u) {
@@ -944,12 +1037,19 @@ namespace openpak::qlaunch_brand {
         return comp_ok;
     }
 
-    inline bool PatchMsbtPairBuffer(const uint8_t *msbt, size_t msbt_size,
-                                    const char *key1, size_t key1_len, const char *val1,
-                                    const char *key2, size_t key2_len, const char *val2,
-                                    uint8_t **out_msbt, size_t *out_size,
-                                    const Allocator &alloc) {
-        if (msbt == nullptr || msbt_size < 0x20 || std::memcmp(msbt, "MsgStdBn", 8) != 0) {
+    struct MsbtReplacement {
+        const char *key;
+        size_t      key_len;
+        const char *val;
+    };
+
+    inline bool PatchMsbtMultiBuffer(const uint8_t *msbt, size_t msbt_size,
+                                     const MsbtReplacement *reps, size_t rep_count,
+                                     uint8_t **out_msbt, size_t *out_size,
+                                     const Allocator &alloc) {
+        constexpr size_t MaxReps = 4u;
+        if (msbt == nullptr || msbt_size < 0x20 || std::memcmp(msbt, "MsgStdBn", 8) != 0 ||
+            reps == nullptr || rep_count == 0 || rep_count > MaxReps) {
             return false;
         }
         const uint16_t bom      = detail::ReadU16LE(msbt + 8);
@@ -959,22 +1059,21 @@ namespace openpak::qlaunch_brand {
             return false;
         }
 
-        uint8_t shop_u16[LabelMaxBytes * 2];
-        uint8_t lhub_u16[LabelMaxBytes * 2];
-        size_t  shop_u16_len = 0;
-        size_t  lhub_u16_len = 0;
-        if (key1 != nullptr && key1_len > 0 && val1 != nullptr && val1[0] != '\0') {
-            shop_u16_len = detail::Utf8ToUtf16LE(val1, shop_u16, sizeof(shop_u16));
+        uint8_t u16_bufs[MaxReps][LabelMaxBytes * 2];
+        size_t  u16_lens[MaxReps] = {};
+        int32_t str_idxs[MaxReps] = { -1, -1, -1, -1 };
+        bool    any_active = false;
+        for (size_t r = 0; r < rep_count; ++r) {
+            if (reps[r].key != nullptr && reps[r].key_len > 0 &&
+                reps[r].val != nullptr && reps[r].val[0] != '\0') {
+                u16_lens[r] = detail::Utf8ToUtf16LE(reps[r].val, u16_bufs[r], sizeof(u16_bufs[r]));
+                if (u16_lens[r] > 0) any_active = true;
+            }
         }
-        if (key2 != nullptr && key2_len > 0 && val2 != nullptr && val2[0] != '\0') {
-            lhub_u16_len = detail::Utf8ToUtf16LE(val2, lhub_u16, sizeof(lhub_u16));
-        }
-        if (shop_u16_len == 0 && lhub_u16_len == 0) {
+        if (!any_active) {
             return false;
         }
 
-        int32_t shop_idx = -1;
-        int32_t lhub_idx = -1;
         size_t  txt2_sec_off = 0;
         bool    has_txt2 = false;
 
@@ -1006,10 +1105,11 @@ namespace openpak::qlaunch_brand {
                         p += slen;
                         const uint32_t idx = detail::ReadU32LE(body + p);
                         p += 4u;
-                        if (shop_u16_len > 0 && slen == key1_len && std::memcmp(lbl, key1, key1_len) == 0) {
-                            shop_idx = static_cast<int32_t>(idx);
-                        } else if (lhub_u16_len > 0 && slen == key2_len && std::memcmp(lbl, key2, key2_len) == 0) {
-                            lhub_idx = static_cast<int32_t>(idx);
+                        for (size_t r = 0; r < rep_count; ++r) {
+                            if (u16_lens[r] > 0 && slen == reps[r].key_len &&
+                                std::memcmp(lbl, reps[r].key, reps[r].key_len) == 0) {
+                                str_idxs[r] = static_cast<int32_t>(idx);
+                            }
                         }
                     }
                 }
@@ -1019,7 +1119,11 @@ namespace openpak::qlaunch_brand {
             }
             pos += 16u + aligned;
         }
-        if (!has_txt2 || (shop_idx < 0 && lhub_idx < 0)) {
+        bool any_found = false;
+        for (size_t r = 0; r < rep_count; ++r) {
+            if (str_idxs[r] >= 0) any_found = true;
+        }
+        if (!has_txt2 || !any_found) {
             return false;
         }
 
@@ -1034,10 +1138,18 @@ namespace openpak::qlaunch_brand {
         if (str_cnt == 0 || hdr_tbl_bytes > old_txt2_sz) {
             return false;
         }
-        if ((shop_idx >= 0 && static_cast<uint32_t>(shop_idx) >= str_cnt) ||
-            (lhub_idx >= 0 && static_cast<uint32_t>(lhub_idx) >= str_cnt)) {
-            return false;
+        for (size_t r = 0; r < rep_count; ++r) {
+            if (str_idxs[r] >= 0 && static_cast<uint32_t>(str_idxs[r]) >= str_cnt) {
+                return false;
+            }
         }
+
+        auto match_rep = [&](uint32_t idx) -> int {
+            for (size_t r = 0; r < rep_count; ++r) {
+                if (str_idxs[r] == static_cast<int32_t>(idx)) return static_cast<int>(r);
+            }
+            return -1;
+        };
 
         size_t new_txt2_sz = hdr_tbl_bytes;
         uint32_t prev_off = 0;
@@ -1054,10 +1166,9 @@ namespace openpak::qlaunch_brand {
             }
             prev_off = cur_off;
 
-            if (static_cast<int32_t>(i) == shop_idx) {
-                new_txt2_sz += shop_u16_len;
-            } else if (static_cast<int32_t>(i) == lhub_idx) {
-                new_txt2_sz += lhub_u16_len;
+            const int mr = match_rep(i);
+            if (mr >= 0) {
+                new_txt2_sz += u16_lens[mr];
             } else {
                 new_txt2_sz += static_cast<size_t>(next_off - cur_off);
             }
@@ -1097,12 +1208,10 @@ namespace openpak::qlaunch_brand {
                                             ? detail::ReadU32LE(old_txt2 + 4u + static_cast<size_t>(i + 1u) * 4u)
                                             : old_txt2_sz;
                     detail::WriteU32LE(nt + 4u + static_cast<size_t>(i) * 4u, static_cast<uint32_t>(cur_w));
-                    if (static_cast<int32_t>(i) == shop_idx) {
-                        std::memcpy(nt + cur_w, shop_u16, shop_u16_len);
-                        cur_w += shop_u16_len;
-                    } else if (static_cast<int32_t>(i) == lhub_idx) {
-                        std::memcpy(nt + cur_w, lhub_u16, lhub_u16_len);
-                        cur_w += lhub_u16_len;
+                    const int mr = match_rep(i);
+                    if (mr >= 0) {
+                        std::memcpy(nt + cur_w, u16_bufs[mr], u16_lens[mr]);
+                        cur_w += u16_lens[mr];
                     } else {
                         const size_t slen = static_cast<size_t>(next_off - cur_off);
                         std::memcpy(nt + cur_w, old_txt2 + cur_off, slen);
@@ -1129,14 +1238,15 @@ namespace openpak::qlaunch_brand {
                                        const BrandPayload &brand,
                                        uint8_t **out_msbt, size_t *out_size,
                                        const Allocator &alloc) {
-        if ((brand.flags & (FlagShopLabel | FlagLhubLabel)) == 0) {
+        if ((brand.flags & (FlagShopLabel | FlagLhubLabel | FlagSplayBrand)) == 0) {
             return false;
         }
-        return PatchMsbtPairBuffer(
-            msbt, msbt_size,
-            "RdtSystemTitle_Shop", 19u, ((brand.flags & FlagShopLabel) != 0) ? brand.shop_label : nullptr,
-            "RdtSystemTitle_Lhub", 19u, ((brand.flags & FlagLhubLabel) != 0) ? brand.lhub_label : nullptr,
-            out_msbt, out_size, alloc);
+        const MsbtReplacement reps[3] = {
+            { "RdtSystemTitle_Shop",  19u, ((brand.flags & FlagShopLabel)  != 0) ? brand.shop_label  : nullptr },
+            { "RdtSystemTitle_Lhub",  19u, ((brand.flags & FlagLhubLabel)  != 0) ? brand.lhub_label  : nullptr },
+            { "RdtSystemTitle_Splay", 20u, ((brand.flags & FlagSplayBrand) != 0) ? brand.splay_label : nullptr },
+        };
+        return PatchMsbtMultiBuffer(msbt, msbt_size, reps, 3u, out_msbt, out_size, alloc);
     }
 
     inline bool PatchOverlayMsbtBuffer(const uint8_t *msbt, size_t msbt_size,
@@ -1146,11 +1256,10 @@ namespace openpak::qlaunch_brand {
         if ((brand.flags & FlagOverlayMsg) == 0 || brand.overlay_msg_label[0] == '\0') {
             return false;
         }
-        return PatchMsbtPairBuffer(
-            msbt, msbt_size,
-            "OvlCoral_StartVoiceChat", 23u, brand.overlay_msg_label,
-            nullptr, 0u, nullptr,
-            out_msbt, out_size, alloc);
+        const MsbtReplacement reps[1] = {
+            { "OvlCoral_StartVoiceChat", 23u, brand.overlay_msg_label },
+        };
+        return PatchMsbtMultiBuffer(msbt, msbt_size, reps, 1u, out_msbt, out_size, alloc);
     }
 
     inline bool PatchQlaunchMsbtSzs(const uint8_t *szs, size_t szs_size,

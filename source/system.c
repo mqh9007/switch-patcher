@@ -67,6 +67,7 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define KSP_DRY_RUN "/switch/openpak/save-data-cloud.dry-run"
 #define CLIENT_CERT_SAVED STATE "/ssl_client.pem"
 #define CLIENT_KEY_SAVED  STATE "/ssl_client_key.pem"
+#define CLIENT_CERT_BIND  STATE "/ssl_client.bind"
 #define CLIENT_CERT_LIVE  "/atmosphere/config/openpak/ssl_client.pem"
 #define CLIENT_KEY_LIVE   "/atmosphere/config/openpak/ssl_client_key.pem"
 #define CLIENT_CERT_DER   "/atmosphere/config/openpak/ssl_client.der"
@@ -74,7 +75,7 @@ static void hash(uint8_t out[32], const void *data, size_t n) { sha256CalculateH
 #define CLIENT_CERT_P12   "/atmosphere/config/openpak/ssl_client.p12"
 #define CLIENT_PEM_MAX    8192
 #define QLAUNCH_BRAND_LIVE "/atmosphere/config/openpak/qlaunch_brand.bin"
-#define QLAUNCH_BRAND_SIZE 49372
+#define QLAUNCH_BRAND_SIZE 49952
 #define QLAUNCH_DIR        "/atmosphere/contents/0100000000001000"
 #define QLAUNCH_META       QLAUNCH_DIR "/romfs_metadata.bin"
 #define QLAUNCH_ROMFS_DIR  QLAUNCH_DIR "/romfs"
@@ -86,10 +87,30 @@ static uint32_t get32(const uint8_t *p) {
 static void put32(uint8_t *p, uint32_t v) {
     for (int i=0; i<4; ++i) p[i]=(uint8_t)(v>>(i*8));
 }
+static void hash_hex(const void *data, size_t size, char hex[65]) {
+    uint8_t digest[32];
+    hash(digest, data, size);
+    for (int i = 0; i < 32; ++i) snprintf(hex + i * 2, 3, "%02x", digest[i]);
+    hex[64] = '\0';
+}
 static bool fingerprint(const void *data, size_t size, const char *expected) {
-    uint8_t digest[32]; char hex[65]; hash(digest,data,size);
-    for (int i=0;i<32;++i) snprintf(hex+i*2,3,"%02x",digest[i]);
-    return strcmp(hex,expected)==0;
+    char hex[65];
+    hash_hex(data, size, hex);
+    return strcmp(hex, expected) == 0;
+}
+
+static const char *known_older_stock_version(const char hex[65]) {
+    static const struct { const char *sha256; const char *version; } older[] = {
+        {"946bb5a85c35b1204dfeae230ad3415803e0848745bb41f8e0ccee4ff27a96f9", "1.12.2"},
+        {"04fe3d5f457ec25f93921a2337c94ad7918e90ca141312be6272009c22005dae", "1.12.2"},
+        {"94c2e6f7e438571c51964b2d730c6cc7ab5557e19b2fd0315878c004dd8d56a6", "1.12.1"},
+        {"3cc9d6ca5688e403c36974bced1089397ef8b36a4252f720207ae3d41a6eb557", "1.12.0"},
+        {"f162a419887374028103e097dc5679f97b3b22501fee667405a3bc965eeaa3f2", "1.11.2"},
+    };
+    for (size_t i = 0; i < sizeof(older) / sizeof(older[0]); ++i) {
+        if (strcmp(hex, older[i].sha256) == 0) return older[i].version;
+    }
+    return NULL;
 }
 
 // package3 layout (fusee/build_package3.py): a content table of up to 30 entries at 0x40 (offset,
@@ -247,6 +268,17 @@ bool openpak_boot_build(const uint8_t *source, size_t size, uint8_t **out, size_
 
 static void path(char out[512],const char *p) { snprintf(out,512,"%s%s",openpak_root,p); }
 static bool exists(const char *p) { char full[512]; path(full,p); struct stat st; return stat(full,&st)==0; }
+static bool dir_nonempty(const char *p) {
+    char full[512]; path(full,p);
+    DIR *d = opendir(full);
+    if (!d) return false;
+    bool found = false;
+    for (struct dirent *e; !found && (e = readdir(d));) {
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) found = true;
+    }
+    closedir(d);
+    return found;
+}
 static bool erase(const char *p) { char full[512]; path(full,p); return remove(full)==0 || errno==ENOENT; }
 static bool move(const char *a,const char *b) { char x[512],y[512];path(x,a);path(y,b);return rename(x,y)==0; }
 static uint8_t *read_file(const char *p,size_t *size,bool asset) {
@@ -495,23 +527,85 @@ done:
 }
 #endif
 
+#ifdef OPENPAK_HOST_TEST
+uint64_t openpak_test_device_id=0x1122334455667788ULL;
+static bool console_device_id(uint64_t *out) {
+    if(!openpak_test_device_id)return false;
+    *out=openpak_test_device_id;
+    return true;
+}
+#elif defined(OPENPAK_INSPECTOR)
+static bool console_device_id(uint64_t *out) { (void)out; return false; }
+#else
+static bool console_device_id(uint64_t *out) {
+    u64 v=0;
+    if(R_FAILED(splInitialize()))return false;
+    Result rc=splGetConfig(SplConfigItem_DeviceId,&v);
+    splExit();
+    if(R_FAILED(rc) || !v)return false;
+    *out=(uint64_t)v;
+    return true;
+}
+#endif
+
+// Bind the saved fallback cert to this console's hardware ECID via a salted SHA-256 tag
+// (never writing the raw ECID to SD). If an SD pack copies ssl_client.pem from another
+// Switch, the tag is missing or mismatched and client_cert_install regenerates a unique cert.
+static bool client_cert_bind_tag(uint64_t dev_id,const uint8_t *cert,size_t cn,char out[65]) {
+    static const char prefix[]="openpak-cert-bind:";
+    const size_t pl=sizeof(prefix)-1;
+    if(!cert || !cn || cn>CLIENT_PEM_MAX)return false;
+    uint8_t *buf=malloc(pl+8+cn);
+    if(!buf)return false;
+    memcpy(buf,prefix,pl);
+    for(int i=0;i<8;++i)buf[pl+i]=(uint8_t)(dev_id>>(i*8));
+    memcpy(buf+pl+8,cert,cn);
+    uint8_t digest[32];
+    hash(digest,buf,pl+8+cn);
+    memset(buf,0,pl+8+cn);
+    free(buf);
+    for(int i=0;i<32;++i)snprintf(out+i*2,3,"%02x",digest[i]);
+    out[64]=0;
+    return true;
+}
+
 // Per-console fallback client certificate for ssl_mitm when PRODINFO is blanked or rebuilt.
 // Generated once and persisted under /switch/openpak/system so DauthID stays stable across
-// Nintendo <-> OpenPak switches; only the active copy under /atmosphere/config/openpak is
-// removed when returning to Nintendo.
+// Nintendo <-> OpenPak switches; bound to this console's hardware ECID so a certificate
+// copied from another SD card or third-party pack is never reused. Only the active copy
+// under /atmosphere/config/openpak is removed when returning to Nintendo.
 static bool client_cert_install(void) {
     if(!recover_file(CLIENT_CERT_SAVED) || !recover_file(CLIENT_KEY_SAVED) ||
+       !recover_file(CLIENT_CERT_BIND) ||
        !recover_file(CLIENT_CERT_LIVE) || !recover_file(CLIENT_KEY_LIVE))return false;
+    uint64_t dev_id=0;
+    bool have_dev_id=console_device_id(&dev_id);
     size_t cn=0,kn=0;
     uint8_t *cert=read_file(CLIENT_CERT_SAVED,&cn,false);
     uint8_t *key=read_file(CLIENT_KEY_SAVED,&kn,false);
     bool have=pem_valid(cert,cn,"-----BEGIN CERTIFICATE-----") &&
               (pem_valid(key,kn,"-----BEGIN PRIVATE KEY-----") || pem_valid(key,kn,"-----BEGIN RSA PRIVATE KEY-----"));
+    if(have && have_dev_id) {
+        char want[65];
+        size_t bn=0;
+        uint8_t *bind=read_file(CLIENT_CERT_BIND,&bn,false);
+        if(!bind || bn!=64 || !client_cert_bind_tag(dev_id,cert,cn,want) || memcmp(bind,want,64)!=0) {
+            have=false;
+        }
+        free(bind);
+    }
     if(!have) {
+        if(key)memset(key,0,kn);
         free(cert);free(key);cert=NULL;key=NULL;cn=0;kn=0;
         if(!client_cert_generate(&cert,&cn,&key,&kn))return false;
         if(!replace_file(CLIENT_CERT_SAVED,cert,cn) || !replace_file(CLIENT_KEY_SAVED,key,kn)) {
             memset(key,0,kn);free(cert);free(key);return false;
+        }
+        if(have_dev_id) {
+            char tag[65];
+            if(!client_cert_bind_tag(dev_id,cert,cn,tag) || !replace_file(CLIENT_CERT_BIND,tag,64)) {
+                memset(key,0,kn);free(cert);free(key);return false;
+            }
         }
     }
     bool ok=replace_file(CLIENT_CERT_LIVE,cert,cn) && replace_file(CLIENT_KEY_LIVE,key,kn);
@@ -629,6 +723,14 @@ static int on_emummc(void) {
     return R_SUCCEEDED(rc)?v!=0:-1;
 }
 #endif
+int openpak_running_emummc(void) { return on_emummc(); }
+bool openpak_emummc_configured(void) {
+    size_t en=0;
+    uint8_t *emu=read_file(EMUMMC_INI,&en,false);
+    bool r=openpak_ksp_emummc_enabled(emu,en);
+    free(emu);
+    return r;
+}
 static char ksp_note[160];
 const char *openpak_ksp_note(void) { return ksp_note; }
 
@@ -842,6 +944,62 @@ int openpak_package_outdated(void) {
     for(size_t i=0;i<sizeof(known)/sizeof(known[0]);++i)
         if(fingerprint(b,n,known[i].sha256)) { age=known[i].age;break; }
     free(b);return age;
+}
+
+openpak_stock_state openpak_stock_package_check(char *version, int version_len) {
+    if (version && version_len > 0) version[0] = '\0';
+    size_t n = 0;
+    uint8_t *p = read_file(PACKAGE, &n, false);
+    if (!p) return OPENPAK_STOCK_MISSING;
+    if (n != PACKAGE_SIZE) {
+        free(p);
+        return OPENPAK_STOCK_WRONG_SIZE;
+    }
+    char hex[65];
+    hash_hex(p, n, hex);
+    free(p);
+    if (strcmp(hex, STOCK_SHA256) == 0) {
+        if (version && version_len > 0) snprintf(version, (size_t)version_len, "1.12.3");
+        return OPENPAK_STOCK_OK;
+    }
+    const char *old_ver = known_older_stock_version(hex);
+    if (old_ver) {
+        if (version && version_len > 0) snprintf(version, (size_t)version_len, "%s", old_ver);
+        return OPENPAK_STOCK_OUTDATED;
+    }
+    return OPENPAK_STOCK_CUSTOM;
+}
+
+void openpak_custom_home_detect(openpak_home_info *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->qlaunch_exefs = exists(QLAUNCH_DIR "/exefs.nsp") || exists(QLAUNCH_DIR "/exefs/main");
+    out->qlaunch_romfs = exists(QLAUNCH_ROMFS_BIN) || dir_nonempty(QLAUNCH_ROMFS_DIR);
+    out->overlay_romfs = exists("/atmosphere/contents/010000000000100c/romfs.bin") ||
+                         dir_nonempty("/atmosphere/contents/010000000000100c/romfs");
+
+    if (out->qlaunch_exefs) {
+        out->kind = OPENPAK_HOME_REPLACEMENT;
+        if (exists("/switch/SwitchU") || exists("/switch/NXToggle") || exists("/config/HomeNX")) {
+            snprintf(out->name, sizeof(out->name), "CardsNX");
+        } else if (exists("/ulaunch")) {
+            snprintf(out->name, sizeof(out->name), "uLaunch");
+        } else {
+            snprintf(out->name, sizeof(out->name), "Custom HOME menu");
+        }
+    } else if (out->qlaunch_romfs || out->overlay_romfs) {
+        out->kind = OPENPAK_HOME_THEME;
+        if (exists("/switch/2on1-installer.nro") || exists("/switch/2on1-installer") || exists("/config/2on1")) {
+            snprintf(out->name, sizeof(out->name), "2on1 UI");
+        } else if (out->qlaunch_romfs) {
+            snprintf(out->name, sizeof(out->name), "Custom HOME theme");
+        } else {
+            snprintf(out->name, sizeof(out->name), "Custom notification overlay");
+        }
+    } else {
+        out->kind = OPENPAK_HOME_STOCK;
+        snprintf(out->name, sizeof(out->name), "Stock HOME");
+    }
 }
 
 // Hekate rewrites the leading [config] block when saving menu preferences.
@@ -1574,7 +1732,7 @@ SdCheck inspect_package(void) {
     if(!exists(OPENPAK_PACKAGE))return c;
     size_t n=0;
     uint8_t *p=read_file(OPENPAK_PACKAGE,&n,false);
-    bool current=p && fingerprint(p,n,"b6b37e475c0ea50c85322aa2dfbeb59df7b7b7634fe3424fad3fa87197565016");
+    bool current=p && fingerprint(p,n,"e2d303d3e03b475c2dc138ea9790b7b9e01526f857518971287ce5d42d325161");
     free(p);
     if(current) {
         c.level=CHECK_OK;c.detail="Matches the current OpenPak boot package.";c.advice="No change needed.";

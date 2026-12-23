@@ -3,12 +3,44 @@
 Generated from git history on 2026-09-15. `git log` stays the source
 of truth; this file is the readable summary.
 
-## Unreleased
+## v0.6.0 — 2026-12-23
 
+- **Full-screen Borealis Setup Wizard, Diagnostics & contextual video guides:**
+  - Replaced the single-list framebuffer UI with a native Borealis + deko3d 4-step Setup Wizard
+    (`source/ui_main.cpp`, `CMakeLists.txt`), dedicated **Network Diagnostics** screen (`Y`), and
+    on-demand troubleshooting video guides (`source/guide_catalog.cpp`, `source/video_player.cpp`).
+  - Added per-MMC target selection (`OPENPAK_MMC_EMUMMC`, `OPENPAK_MMC_SYSMMC`, `OPENPAK_MMC_BOTH`
+    in `source/hosts.c`) so players can keep sysMMC untouched for Nintendo when enabling OpenPak on
+    emuMMC, plus review-screen toggles for Album override and `openpak-fetchd`.
+- **Preflight Atmosphère & custom HOME detection (`source/system.c`, `source/ui_main.cpp`):**
+  - Added `openpak_stock_package_check()` to detect missing, wrong-size, outdated (`1.11.2`–`1.12.2`),
+    or custom/modified `/atmosphere/package3` before Steps 2–4 and show a dedicated preflight screen
+    with **PC Fix Steps** (pointing to **OpenPak SD Tool** on PC) and **Watch Fix Video**, while
+    keeping **Nintendo** removal always available.
+  - Added `openpak_custom_home_detect()` to detect third-party HOME menu replacements (**CardsNX**,
+    **uLaunch**, or generic `0100000000001000` ExeFS replacements) and HOME/overlay themes
+    (**2on1 UI**, **NXThemes**, or `010000000000100c` overlays) and show a non-blocking preflight
+    notice explaining which OpenPak HOME branding or DM toast features will be skipped while
+    preserving the user's custom files.
+  - Added **Stock Atmosphère** and **HOME Menu** rows to Diagnostics (`Y`).
+- **In-memory OpenPak Rewards HOME icon (`qlaunch_brand.bin` v4):**
+  - Extended `romfs/qlaunch_brand.bin` (49,952 bytes, `OPQB` v4) and `ams_mitm-1.12.3.kip` to
+    brand the HOME menu GameShare / Splay slot (`RdtIcoHomeSplayFrame^s` + `RdtBtnSplay`) with a
+    clean-room gold star icon and **OpenPak Rewards** label alongside **OpenPak eShop** and
+    **OpenPak Community**.
+- **Bind fallback client certificate to hardware ECID (`openpak/prds#707`):** store a salted
+  SHA-256 binding tag (`/switch/openpak/system/ssl_client.bind`) derived from `SplConfigItem_DeviceId`
+  and `ssl_client.pem` (never writing the raw ECID to SD) and automatically regenerate a unique
+  RSA-2048 fallback certificate if the tag is missing or mismatched — preventing consoles that
+  received a copied `/switch/openpak/system/ssl_client.pem` inside a third-party Atmosphere pack
+  from sharing one `dauth` identity.
+- **Detect Switch system language and localize UI:** read the console language at startup and
+  localize strings across all 12 Switch system languages with English fallback.
+- **Diablo II: Resurrected v1.0.35.0 CA trust patch (`openpak/prds#678`):** added IPS32 CA trust
+  patch for build ID `721F42EA94FE5F6F1AF00BA3836032A88FB576DC`.
 - **Drop Switch firmware `22.5.0` support:** removed `22.5.0` from the firmware gate
-  (`source/installtrust.c`) and removed the `22.5.0` deprecation warning paths from `source/main.c`.
-  Supported firmware versions are now **`23.0.0`, `23.0.1`, `23.5.0` and `23.6.0`** (removal via
-  **Nintendo** remains allowed on any firmware).
+  (`source/installtrust.c`). Supported firmware versions are now **`23.0.0`, `23.0.1`, `23.5.0`
+  and `23.6.0`** (removal via **Nintendo** remains allowed on any firmware).
 
 ## v0.5.2 — 2026-12-20
 

@@ -15,7 +15,7 @@ OpenPak's Switch Patcher.
 
 - Switches a CFW Switch between Nintendo's servers and OpenPak's, and back.
 - Writes a marked block of `dns_mitm` host rules for the domain families OpenPak claims. Selecting Nintendo removes it.
-- Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate (so consoles with `blank_prodinfo_emummc=1`, `blank_prodinfo_sysmmc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`), and selects a boot package that lets OpenPak eShop titles start.
+- Installs the OpenPak CA into the console's certificate store, generates a per-console fallback client certificate bound to the console's hardware ECID via a salted SHA-256 tag (so consoles with `blank_prodinfo_emummc=1`, `blank_prodinfo_sysmmc=1`, Incognito, or a rebuilt PRODINFO work without editing `/exosphere.ini`, and any certificate copied from a third-party SD pack is regenerated automatically), and selects a boot package that lets OpenPak eShop titles start.
 - Installs the News and Save Data Cloud changes, plus the few per-title patches for games that pin their own certificate.
 - Installs `/atmosphere/config/openpak/qlaunch_brand.bin` so OpenPak's `ams_mitm` overrides the HOME menu eShop and Nintendo Switch Online buttons (**OpenPak eShop** and **OpenPak Community**), the eShop loading screen, and the Community message notification toast purely in memory without touching NAND or overwriting custom NXThemes. Selecting Nintendo removes it.
 - Detects the console's system language at startup (`setGetSystemLanguage` / `setMakeLanguage`) and localizes the UI across all Switch system languages (English, Japanese, French, German, Italian, Spanish, Simplified Chinese, Traditional Chinese, Korean, Dutch, Portuguese, and Russian, including regional variants) with an English fallback, loading the matching system shared-font stack (`plGetSharedFont`) for Latin, Cyrillic, and CJK glyphs. Saved `/switch/openpak/diagnostics.txt` reports remain in canonical English for support.
@@ -32,6 +32,16 @@ Selecting either other mode removes the managed HOC files and keeps profiles.
 See [experimental HOC tuning import](docs/horizon-oc.md#tuning-import) for supported builds and limits.
 
 **Warning:** RAM overclocking can corrupt storage. Read [backups, boot entries and recovery](docs/horizon-oc.md) before enabling.
+
+## Setup wizard
+
+The top right shows your progress through the four OpenPak steps. Highlight a choice to see its description below the list. Press **A** to continue. Press **B** to go back or **Y** for diagnostics and console info. On the review screen, select **Apply setup** or **Remove OpenPak** to confirm.
+
+If `/atmosphere/package3` is missing, outdated, or from a custom Atmosphère install, selecting **OpenPak** opens a preflight check screen instead of proceeding to apply. It explains what was detected, provides step-by-step PC recovery instructions using **OpenPak SD Tool** and the matching **Fix video**, and leaves **Nintendo** removal available without modifying custom CFW files on the console.
+
+If a third-party HOME menu replacement (such as **CardsNX** or **uLaunch**) or a HOME/overlay theme (such as **2on1 UI** or **NXThemes**) is detected under `/atmosphere/contents/0100000000001000` or `010000000000100c`, selecting **OpenPak** shows a non-blocking preflight notice listing which OpenPak HOME branding or notification styling features will be skipped while preserving the user's custom files.
+
+Keep your console on while setup runs. The bottom bar stays visible with Back disabled. When it finishes, press **A** to reboot or **B** to exit and reboot later. If an error has a matching video, choose **Fix video** for help.
 
 ## Network Diagnostics
 

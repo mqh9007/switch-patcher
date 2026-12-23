@@ -225,14 +225,14 @@ void TestRealRomfs(const fs::path &romfs_dir, const BrandPayload &brand) {
     assert(Yaz0Decompress(rm_patched_szs, rm_patched_szs_len, &rm_patched_sarc, &rm_patched_sarc_len, kAlloc));
     assert(rm_patched_sarc_len == rm_orig_sarc_len);
 
-    // Verify ONLY the two target mip0 ranges + BRTI fmt/comp_sel + RdtBtnLR.bflyt tweaks changed!
+    // Verify ONLY the target mip0 ranges + BRTI fmt/comp_sel + RdtBtn{LR,Shop,Splay}.bflyt tweaks changed!
     size_t diff_bytes = 0;
     for (size_t i = 0; i < rm_orig_sarc_len; ++i) {
         if (rm_orig_sarc[i] != rm_patched_sarc[i]) ++diff_bytes;
     }
-    assert(diff_bytes > 0 && diff_bytes <= ShopBc4Size + LhubBc1Size + 64);
+    assert(diff_bytes > 0 && diff_bytes <= ShopBc4Size + LhubBc1Size + SplayBc4Size + 128);
 
-    // Verify both textures are present verbatim in the patched SARC
+    // Verify all three HOME textures and accent colors are present verbatim in the patched SARC
     auto find_sub = [](const uint8_t *hay, size_t hlen, const uint8_t *ndl, size_t nlen) -> bool {
         for (size_t i = 0; i + nlen <= hlen; ++i) {
             if (std::memcmp(hay + i, ndl, nlen) == 0) return true;
@@ -241,8 +241,10 @@ void TestRealRomfs(const fs::path &romfs_dir, const BrandPayload &brand) {
     };
     assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.shop_bc4, ShopBc4Size));
     assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.lhub_bc1, LhubBc1Size));
+    assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.splay_bc4, SplayBc4Size));
     assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.lhub_bg_rgba, 4));
     assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.lhub_fx_rgba, 4));
+    assert(find_sub(rm_patched_sarc, rm_patched_sarc_len, brand.splay_fg_rgba, 4));
 
     std::printf("PASS: real ResidentMenu.szs: orig=%zu B -> patched=%zu B (uncomp=%zu B, changed=%zu B)\n",
                 rm_orig_szs.size(), rm_patched_szs_len, rm_patched_sarc_len, diff_bytes);
@@ -276,8 +278,9 @@ void TestRealRomfs(const fs::path &romfs_dir, const BrandPayload &brand) {
         assert(orig_map.size() == patched_map.size());
         assert(Utf16ToAscii(patched_map.at("RdtSystemTitle_Shop")) == "OpenPak eShop");
         assert(Utf16ToAscii(patched_map.at("RdtSystemTitle_Lhub")) == "OpenPak Community");
+        assert(Utf16ToAscii(patched_map.at("RdtSystemTitle_Splay")) == "OpenPak Rewards");
         for (const auto &[k, v] : orig_map) {
-            if (k == "RdtSystemTitle_Shop" || k == "RdtSystemTitle_Lhub") continue;
+            if (k == "RdtSystemTitle_Shop" || k == "RdtSystemTitle_Lhub" || k == "RdtSystemTitle_Splay") continue;
             assert(patched_map.at(k) == v);
         }
 
@@ -411,6 +414,7 @@ int main(int argc, char **argv) {
     assert(std::string(brand.shop_label) == "OpenPak eShop");
     assert(std::string(brand.lhub_label) == "OpenPak Community");
     assert(std::string(brand.overlay_msg_label) == "Sent a new message");
+    assert(std::string(brand.splay_label) == "OpenPak Rewards");
 
     // Verify single-bit corruption is caught by CRC32
     blob[100] ^= 0x01;

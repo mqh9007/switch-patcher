@@ -32,11 +32,13 @@ ams_mitm-1.12.3.kip
     nncs1-%.n.n.srv.nintendo.net -> lp1) in GetRedirectedHostByName before matching rules.
   - add in-memory qlaunch branding (stratosphere/ams_mitm/source/fs_mitm,
     tools/atmosphere-qlaunch-brand.patch): when /atmosphere/config/openpak/qlaunch_brand.bin is
-    present and valid (OPQB v2, CRC32), fs_mitm patches qlaunch (0100000000001000) and
-    BrowserDll (0100000000000803) RomFS in RAM via DataSourceType::Memory (RdtIcoShop^s, full-color
-    BC1 RdtIcoLR_00^s + RdtBtnLR.bflyt colors in lyt/ResidentMenu.szs, RdtSystemTitle_Shop /
-    RdtSystemTitle_Lhub in message/*/qlaunch.msbt.szs, and LionStartHome_Logo^o / LionStart_Logo^o
-    + P_SideMenuLogo background in lyt/Lion.arc). Skips user
+    present and valid (OPQB v4, CRC32), fs_mitm patches qlaunch (0100000000001000),
+    BrowserDll (0100000000000803), and overlayDisp (010000000000100C) RomFS in RAM via
+    DataSourceType::Memory (RdtIcoShop^s, full-color BC1 RdtIcoLR_00^s + RdtBtnLR.bflyt colors,
+    RdtIcoHomeSplayFrame^s + RdtBtnSplay colors in lyt/ResidentMenu.szs, RdtSystemTitle_Shop /
+    RdtSystemTitle_Lhub / RdtSystemTitle_Splay in message/*/qlaunch.msbt.szs, LionStartHome_Logo^o
+    / LionStart_Logo^o + P_SideMenuLogo background in lyt/Lion.arc, and OvnVoicechat.bflyt +
+    OvlIcoVoicechatSmpB_64^t + overlayDisp.msbt.szs). Skips user
     LooseSdFile overrides (NXThemes) and fails soft on any unexpected firmware layout.
 
 loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
@@ -58,7 +60,7 @@ loader-1.12.3.kip and fusee-1.12.3.bin (OpenPak store trust)
   is pinned so a rebuild should give the same fusee.bin and KIPs differing only in their 20-byte
   GNU build IDs (which hash the absolute build path in the debug information); a second build has
   not been compared yet.
-  sha256 ams_mitm-1.12.3.kip 4c04f9f177320b8900a254d76e67aaa3dd06e2991a70ebae0329e37e07cec526
+  sha256 ams_mitm-1.12.3.kip 74228ac4ee0cc53e43d9ecbfcd829926a72b0ed3648719150cbb7583984346c7
   sha256 loader-1.12.3.kip   8cc414a12eed7648be5986839577e6d0505ab3d6dbae90f3b2854b9738db8f46
   sha256 fusee-1.12.3.bin    35394457e43de851620645bb6982527c12cc4ff349169c5a628264e97b59bdd8
   fusee.bin is used with the MTC overlays already in the official package3 (unchanged since

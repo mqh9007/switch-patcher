@@ -1,77 +1,32 @@
-# OpenPak Switch Patcher — libnx + FreeType. Build the program with devkitA64:
+# OpenPak Switch Patcher — Borealis + deko3d + FFmpeg Setup Wizard & Diagnostics.
+# Build the program with devkitA64:
 #   podman run --rm -v "$PWD":/src -w /src docker.io/devkitpro/devkita64 make
 # It reaches consoles only as the NSP (OpenPak eShop title 01FE000000000000): `make nsp`, on the
 # workstation that holds the console keys, wraps switch-patcher.nro in it (tools/build-nsp.sh).
 .SUFFIXES:
-# `make test` and `make clean` are host-side and must work without devkitPro.
-ifeq ($(filter test clean nsp,$(MAKECMDGOALS)),)
-ifeq ($(strip $(DEVKITPRO)),)
-$(error DEVKITPRO is not set — build inside the devkitpro/devkita64 image)
-endif
-TOPDIR ?= $(CURDIR)
-# Must be set before the include: switch_rules falls back to libnx's placeholder icon
-# otherwise, and hbmenu would list this with the generic homebrew logo.
-APP_ICON := $(TOPDIR)/icon.jpg
-include $(DEVKITPRO)/libnx/switch_rules
-endif
 
-TARGET   := switch-patcher
-BUILD    := build
-SOURCES  := source
-INCLUDES := source
-APP_TITLE   := OpenPak Switch Patcher
-APP_AUTHOR  := OpenPak
-# The release workflow passes the tag (make APP_VERSION=0.3.11); a local build takes it from git.
-# Never bumped by hand: v0.3.10 shipped reporting itself as 0.3.9.
+TARGET      := switch-patcher
+BUILD       := build-switch
 APP_VERSION ?= $(or $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//'),dev)
-# romfs carries the CA the console's browser must trust; there is no way to fetch it before
-# the console trusts us.
-ROMFS    := romfs
+OPENPAK_SERVER ?= 145.241.199.19
 
-PKGCONF := $(DEVKITPRO)/portlibs/switch/bin/aarch64-none-elf-pkg-config
-ARCH    := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-CFLAGS  := -g -Wall -Wextra -O2 -ffunction-sections $(ARCH) $(DEFINES) -DOPENPAK_VERSION=\"$(APP_VERSION)\" \
-           $(shell $(PKGCONF) --cflags freetype2 2>/dev/null) -D__SWITCH__ $(INCLUDE)
-LDFLAGS  = -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
-# Let pkg-config resolve the SDL2/FreeType/HarfBuzz chain — hand-written link orders rot
-# every time a portlib changes what it depends on.
-# FreeType only: text is rasterised into the framebuffer, so there is no SDL/EGL/mesa here and
-# the NRO loads in applet mode.
-LIBS    := $(shell $(PKGCONF) --static --libs freetype2 2>/dev/null) -lcurl -lz -ljson-c -lmbedx509 -lmbedcrypto -lnx -lm
-LIBDIRS := $(PORTLIBS) $(LIBNX)
+.PHONY: all clean test brand-check nsp
 
-ifneq ($(BUILD),$(notdir $(CURDIR)))
-export OUTPUT   := $(CURDIR)/$(TARGET)
-export TOPDIR   := $(CURDIR)
-export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
-export DEPSDIR  := $(CURDIR)/$(BUILD)
-# The *_test.c files are host-side checks and never go into the program.
-TEST_SKIP := diagnostics_test.c hosts_test.c ceiling_test.c system_test.c installtrust_test.c report_test.c ksp_test.c nssettings_test.c i18n_test.c
-CFILES   := $(filter-out $(TEST_SKIP),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
-export OFILES := $(CFILES:.c=.o)
-export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
-                  $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD)
-export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
-# Link with the C++ driver: these are C sources, but SDL2 drags in mesa (C++).
-export LD := $(CC)
-# elf2nro packs nothing unless it is told to: without these the NRO has no title, no icon in
-# hbmenu's list, and no romfs — which silently leaves out the CA the browser needs.
-export NROFLAGS := --nacp=$(CURDIR)/$(TARGET).nacp --icon=$(APP_ICON) --romfsdir=$(CURDIR)/$(ROMFS)
-export APP_TITLE APP_AUTHOR APP_VERSION APP_ICON
-export ROMFS
-
-.PHONY: all clean test nsp
-all: romfs/ca.der $(BUILD)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+all: romfs/ca.der
+	@if [ -z "$(DEVKITPRO)" ]; then echo "DEVKITPRO is not set — build inside the devkitpro/devkita64 image" >&2; exit 1; fi
+	cmake -B $(BUILD) -G Ninja \
+		-DPLATFORM_SWITCH=ON \
+		-DUSE_DEKO3D=ON \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DOPENPAK_APP_VERSION="$(APP_VERSION)" \
+		-DOPENPAK_SERVER="$(OPENPAK_SERVER)"
+	cmake --build $(BUILD) --target switch_patcher_nro -j$$(nproc)
 
 romfs/ca.der: romfs/ca.pem
 	openssl x509 -in $< -outform DER -out $@
 
-$(BUILD):
-	@mkdir -p $@
-
 clean:
-	@rm -rf $(BUILD) $(TARGET).nro $(TARGET).elf $(TARGET).nacp
+	@rm -rf build $(BUILD) $(TARGET).nro $(TARGET).elf $(TARGET).nacp
 
 # The NSP the console installs: builds the program in the devkitA64 image, then packages it with
 # hbstore-tools (needs ~/.switch/hbp.keys, so it runs on the workstation, never in CI).
@@ -103,12 +58,3 @@ test:
 # Developer check: re-renders SVGs via rsvg-convert + Pillow to verify romfs/qlaunch_brand.bin matches.
 brand-check:
 	@python3 tools/render-qlaunch-brand.py --check
-
-else
-DEPENDS := $(OFILES:.o=.d)
-all: $(OUTPUT).nro
-$(OUTPUT).nro: $(OUTPUT).elf $(OUTPUT).nacp $(shell find $(TOPDIR)/romfs -type f)
-$(OUTPUT).nacp: $(TOPDIR)/Makefile
-$(OUTPUT).elf: $(OFILES)
--include $(DEPENDS)
-endif

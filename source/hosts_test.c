@@ -303,6 +303,26 @@ int main(void) {
         assert(read_all(meta) == NULL);
     }
 
+    // Target-specific MMC selection: emuMMC-only writes only emummc.txt and leaves sysMMC
+    // untouched; switching from Both -> emuMMC-only restores default.txt cleanly.
+    {
+        openpak_set_mmc_target(OPENPAK_MMC_EMUMMC);
+        assert(openpak_enable("10.0.0.7", err, sizeof(err)));
+        assert(read_all(emu) != NULL && read_all(file) == NULL);
+        assert(openpak_detected_mmc_target() == OPENPAK_MMC_EMUMMC);
+        assert(openpak_hosts_match("10.0.0.7"));
+
+        openpak_set_mmc_target(OPENPAK_MMC_SYSMMC);
+        assert(openpak_enable("10.0.0.7", err, sizeof(err)));
+        assert(read_all(file) != NULL && read_all(emu) == NULL);
+        assert(openpak_detected_mmc_target() == OPENPAK_MMC_SYSMMC);
+        assert(openpak_hosts_match("10.0.0.7"));
+
+        openpak_set_mmc_target(OPENPAK_MMC_BOTH);
+        assert(openpak_disable(err, sizeof(err)));
+        assert(read_all(file) == NULL && read_all(emu) == NULL);
+    }
+
     printf("hosts toggle: all checks passed\n");
     return 0;
 }

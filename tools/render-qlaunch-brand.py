@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Render clean-room OpenPak Switch HOME & eShop loading branding and pack romfs/qlaunch_brand.bin.
 
-Payload format (v3, 49,372 bytes, magic "OPQB", CRC32 over body):
+Payload format (v4, 49,952 bytes, magic "OPQB", CRC32 over body):
   Header (16 B):
     char     magic[4]         = "OPQB"
-    uint32_t version          = 3
+    uint32_t version          = 4
     uint32_t flags            = bit0=shop_icon, bit1=lhub_icon_bc1, bit2=shop_label,
                                 bit3=lhub_label, bit4=lhub_colors, bit5=lion_logos,
-                                bit6=overlay_msg
-    uint32_t crc32            = IEEE CRC32 over bytes [16..49372)
-  Body (49,356 B):
+                                bit6=overlay_msg, bit7=splay_brand
+    uint32_t crc32            = IEEE CRC32 over bytes [16..49952)
+  Body (49,936 B):
     uint8_t  shop_bc4[1024]        -- RdtIcoShop^s (20x40 mirrored BC4_UNORM, bh_log2=0)
     uint8_t  lhub_bc1[2048]        -- RdtIcoLR_00^s (40x40 full-color BC1_UNORM, bh_log2=0)
     char     shop_label[64]        -- UTF-8 NUL-terminated: "OpenPak eShop"
@@ -21,6 +21,9 @@ Payload format (v3, 49,372 bytes, magic "OPQB", CRC32 over body):
     uint8_t  lion_full_bc1[30720]  -- LionStart_Logo^o (450x90 BC1_UNORM, bh_log2=2)
     char     overlay_msg_label[64] -- UTF-8 NUL-terminated: "Sent a new message"
     uint8_t  overlay_badge_bc3[4096] -- OvlIcoVoicechatSmpB_64^t (64x64 BC3_UNORM, bh_log2=1)
+    uint8_t  splay_bc4[512]        -- RdtIcoHomeSplayFrame^s (20x32 mirrored BC4_UNORM, bh_log2=0)
+    char     splay_label[64]       -- UTF-8 NUL-terminated: "OpenPak Rewards"
+    uint8_t  splay_fg_rgba[4]      -- RdtBtnSplay P_Pict_00 & P_Effect whiteColor (#F4C542FF)
 
 All artwork is clean-room OpenPak SVG rendered via rsvg-convert; no Nintendo assets are used.
 """
@@ -36,7 +39,7 @@ from pathlib import Path
 from PIL import Image
 
 MAGIC = b"OPQB"
-VERSION = 3
+VERSION = 4
 FLAG_SHOP_ICON = 1 << 0
 FLAG_LHUB_ICON = 1 << 1
 FLAG_SHOP_LABEL = 1 << 2
@@ -44,15 +47,18 @@ FLAG_LHUB_LABEL = 1 << 3
 FLAG_LHUB_COLORS = 1 << 4
 FLAG_LION_LOGOS = 1 << 5
 FLAG_OVERLAY_MSG = 1 << 6
+FLAG_SPLAY_BRAND = 1 << 7
 
 SHOP_LABEL = "OpenPak eShop"
 LHUB_LABEL = "OpenPak Community"
 OVERLAY_MSG_LABEL = "Sent a new message"
+SPLAY_LABEL = "OpenPak Rewards"
 
 # Exact RGB565-representable OpenPak deep navy (#102838 == from_rgb565(to_rgb565(0x14,0x29,0x38)))
 # so BC1 opaque blocks blend with zero visible seam against BFLYT solid fills.
 BG_NAVY = (0x10, 0x28, 0x3A, 0xFF)
 TEAL = (0x53, 0xD3, 0xC4, 0xFF)
+GOLD = (0xE8, 0xA8, 0x18, 0xFF)
 BG_HEX = "#10283a"
 TEAL_HEX = "#53d3c4"
 
@@ -126,6 +132,14 @@ OVERLAY_BADGE_SVG = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 58 
   <circle cx="29" cy="43.5" r="18.2" stroke="#ffffff" stroke-opacity="0.38" stroke-width="1.6"/>
   <circle cx="29" cy="43.5" r="13.8" fill="#ffffff"/>
   <path d="M29 36.2L21.6 42.8H23.8V49.2H27.3V45.0H30.7V49.2H34.2V42.8H36.4L29 36.2Z" fill="{OVERLAY_CAP_TEAL}"/>
+</svg>
+"""
+
+# Clean-room 40x32 symmetrical OpenPak Rewards star emblem for RdtIcoHomeSplayFrame^s
+# (left 20x32 half encoded as BC4_UNORM and mirrored horizontally by RdtBtnSplay.bflyt P_Pict_00).
+SPLAY_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 32" width="160" height="128" fill="none">
+  <path d="M20 2.2 L24.55 11.45 L34.75 12.90 L27.35 20.05 L29.10 30.20 L20 25.40 L10.90 30.20 L12.65 20.05 L5.25 12.90 L15.45 11.45 Z"
+        fill="#fff" stroke="#fff" stroke-width="2.0" stroke-linejoin="round"/>
 </svg>
 """
 
@@ -375,7 +389,12 @@ def pack_label(text: str, field_len: int = 64) -> bytes:
     return raw + b"\x00" * (field_len - len(raw))
 
 
-def build_brand_blob(shop_label: str = SHOP_LABEL, lhub_label: str = LHUB_LABEL, overlay_msg_label: str = OVERLAY_MSG_LABEL):
+def build_brand_blob(
+    shop_label: str = SHOP_LABEL,
+    lhub_label: str = LHUB_LABEL,
+    overlay_msg_label: str = OVERLAY_MSG_LABEL,
+    splay_label: str = SPLAY_LABEL,
+):
     shop_rgba = render_svg_rgba(SHOP_ICON_SVG, 40, 40, scale=4)
     shop_half = [[shop_rgba[y][x][3] for x in range(20)] for y in range(40)]
     shop_bc4 = encode_bc4_tegra(shop_half, expected_size=1024, bh_log2=0)
@@ -392,6 +411,10 @@ def build_brand_blob(shop_label: str = SHOP_LABEL, lhub_label: str = LHUB_LABEL,
     badge_rgba = render_svg_rgba(OVERLAY_BADGE_SVG, 64, 64, scale=4)
     overlay_badge_bc3 = encode_bc3_tegra(badge_rgba, expected_size=4096, bh_log2=1)
 
+    splay_rgba = render_svg_rgba(SPLAY_ICON_SVG, 40, 32, scale=4)
+    splay_half = [[splay_rgba[y][x][3] for x in range(20)] for y in range(32)]
+    splay_bc4 = encode_bc4_tegra(splay_half, expected_size=512, bh_log2=0)
+
     body = (
         shop_bc4
         + lhub_bc1
@@ -404,21 +427,26 @@ def build_brand_blob(shop_label: str = SHOP_LABEL, lhub_label: str = LHUB_LABEL,
         + lion_full_bc1
         + pack_label(overlay_msg_label)
         + overlay_badge_bc3
+        + splay_bc4
+        + pack_label(splay_label)
+        + bytes(GOLD)
     )
     crc = zlib.crc32(body) & 0xFFFFFFFF
     flags = (
         FLAG_SHOP_ICON | FLAG_LHUB_ICON | FLAG_SHOP_LABEL | FLAG_LHUB_LABEL
-        | FLAG_LHUB_COLORS | FLAG_LION_LOGOS | FLAG_OVERLAY_MSG
+        | FLAG_LHUB_COLORS | FLAG_LION_LOGOS | FLAG_OVERLAY_MSG | FLAG_SPLAY_BRAND
     )
     header = struct.pack("<4sIII", MAGIC, VERSION, flags, crc)
     blob = header + body
-    assert len(blob) == 16 + 1024 + 2048 + 64 + 64 + 4 + 4 + 4 + 11264 + 30720 + 64 + 4096 == 49372
-    return blob, shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3
+    assert len(blob) == 16 + 1024 + 2048 + 64 + 64 + 4 + 4 + 4 + 11264 + 30720 + 64 + 4096 + 512 + 64 + 4 == 49952
+    return blob, shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3, splay_bc4
 
 
-def save_preview(shop_bc4: bytes, lhub_bc1: bytes, lion_home_bc1: bytes, lion_full_bc1: bytes, overlay_badge_bc3: bytes, out_path: Path) -> None:
+def save_preview(shop_bc4: bytes, lhub_bc1: bytes, lion_home_bc1: bytes, lion_full_bc1: bytes, overlay_badge_bc3: bytes, splay_bc4: bytes, out_path: Path) -> None:
     shop_half = decode_bc4_tegra(shop_bc4, 20, 40)
     shop_40 = [row + list(reversed(row)) for row in shop_half]
+    splay_half = decode_bc4_tegra(splay_bc4, 20, 32)
+    splay_40 = [row + list(reversed(row)) for row in splay_half]
     lhub_img = decode_bc1_tegra(lhub_bc1, 40, 40, bh_log2=0)
     lh_img = decode_bc1_tegra(lion_home_bc1, 325, 53, bh_log2=1)
     lf_img = decode_bc1_tegra(lion_full_bc1, 450, 90, bh_log2=2)
@@ -449,20 +477,32 @@ def save_preview(shop_bc4: bytes, lhub_bc1: bytes, lion_home_bc1: bytes, lion_fu
                     px[16 + x, 16 + y] = tuple(int(icon_rgb[i] * a + base[i] * (1 - a)) for i in range(3))
         return tile.resize((144, 144), Image.Resampling.NEAREST)
 
+    def splay_tile(bg_rgb, circle_rgb, icon_rgb):
+        tile = circle_bg(bg_rgb, circle_rgb)
+        px = tile.load()
+        for y in range(32):
+            for x in range(40):
+                a = splay_40[y][x] / 255.0
+                if a > 0:
+                    base = px[16 + x, 20 + y]
+                    px[16 + x, 20 + y] = tuple(int(icon_rgb[i] * a + base[i] * (1 - a)) for i in range(3))
+        return tile.resize((144, 144), Image.Resampling.NEAREST)
+
     def lhub_tile(bg_rgb):
         tile = circle_bg(bg_rgb, BG_NAVY[:3])
         tile.paste(lhub_img, (16, 16))
         return tile.resize((144, 144), Image.Resampling.NEAREST)
 
-    sheet = Image.new("RGB", (660, 380), (24, 24, 28))
+    sheet = Image.new("RGB", (820, 380), (24, 24, 28))
     sheet.paste(shop_tile((45, 45, 45), (60, 60, 60), TEAL[:3]), (20, 16))
     sheet.paste(lhub_tile((45, 45, 45)), (178, 16))
-    sheet.paste(lhub_tile((235, 235, 235)), (336, 16))
+    sheet.paste(splay_tile((45, 45, 45), (60, 60, 60), GOLD[:3]), (336, 16))
+    sheet.paste(splay_tile((235, 235, 235), (255, 255, 255), GOLD[:3]), (494, 16))
     badge_dark = Image.new("RGBA", (144, 144), (45, 45, 45, 255))
     badge_dark.alpha_composite(badge_img.resize((112, 112), Image.Resampling.NEAREST), (16, 16))
-    sheet.paste(badge_dark.convert("RGB"), (494, 16))
-    sheet.paste(lh_img, (167, 182))
-    sheet.paste(lf_img, (105, 256))
+    sheet.paste(badge_dark.convert("RGB"), (652, 16))
+    sheet.paste(lh_img, (247, 182))
+    sheet.paste(lf_img, (185, 256))
     sheet.save(out_path)
 
 
@@ -474,10 +514,10 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="Verify existing file matches generated output")
     args = ap.parse_args()
 
-    blob, shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3 = build_brand_blob()
+    blob, shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3, splay_bc4 = build_brand_blob()
     if args.preview:
         args.preview.parent.mkdir(parents=True, exist_ok=True)
-        save_preview(shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3, args.preview)
+        save_preview(shop_bc4, lhub_bc1, lion_home_bc1, lion_full_bc1, overlay_badge_bc3, splay_bc4, args.preview)
         print(f"preview: {args.preview}")
 
     if args.check:

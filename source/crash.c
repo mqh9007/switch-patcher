@@ -36,6 +36,9 @@ u64 __nx_exception_stack_size = sizeof(__nx_exception_stack);
 extern char __start__[];
 
 void __libnx_exception_handler(ThreadExceptionDump *ctx) {
+    static volatile int in_exception = 0;
+    if (in_exception) return;
+    in_exception = 1;
     if (report_consent_load(REPORT_CONSENT) == REPORT_NEVER) return;
     static char code[16], pc[24], lr[24], far[24], esr[16];
     u64 base = (u64)__start__;
