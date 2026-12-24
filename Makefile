@@ -8,7 +8,7 @@
 TARGET      := switch-patcher
 BUILD       := build-switch
 APP_VERSION ?= $(or $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//'),dev)
-OPENPAK_SERVER ?= 145.241.199.19
+OPENPAK_SERVER ?= 3.36.102.32
 
 .PHONY: all clean test brand-check nsp
 

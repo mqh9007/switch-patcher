@@ -42,7 +42,7 @@ extern "C" {
 #include "video_player.hpp"
 
 #ifndef OPENPAK_SERVER
-#define OPENPAK_SERVER "145.241.199.19"
+#define OPENPAK_SERVER "3.36.102.32"
 #endif
 
 #ifndef OPENPAK_VERSION

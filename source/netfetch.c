@@ -12,10 +12,10 @@
 #include <sys/stat.h>
 #include <switch.h>
 
-// Pinned origin (docs/signed-ceiling.md, bootstrap rule): public TLS to openpak.org, never
+// Pinned origin (docs/signed-ceiling.md, bootstrap rule): public TLS to this deployment, never
 // a URL taken from the profile or a guest DNS override.
-#define CEILING_URL "https://openpak.org/api/v1/network/ceiling"
-#define PROFILE_URL "https://openpak.org/api/v1/network/profile?platform=switch"
+#define CEILING_URL "https://mqh9007.ggff.net/api/v1/network/ceiling"
+#define PROFILE_URL "https://mqh9007.ggff.net/api/v1/network/profile?platform=switch"
 #define NETWORK_LOG "/switch/openpak/network.log"
 
 typedef struct { char *data; size_t len, max; bool overflow; } body;

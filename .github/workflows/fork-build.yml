@@ -1,0 +1,76 @@
+name: Fork build
+
+on:
+  push:
+    branches:
+      - codex/mqh9007-client
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libjson-c-dev libssl-dev pkg-config build-essential
+
+      - name: Refresh game trust patches for this CA
+        run: |
+          python3 tools/refresh-d2r-ca.py
+          openssl x509 -in romfs/ca.pem -outform DER -out romfs/ca.der
+
+      - name: Run host tests
+        run: |
+          make test
+          make -C inspector test
+
+      - name: Fetch pinned Borealis UI library
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/xfangfang/borealis.git external/borealis
+          git -C external/borealis checkout 8eb473b0fe179c4987152b6748ab4365968d9b10
+
+      - name: Build NRO
+        run: |
+          podman run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            mirror.gcr.io/devkitpro/devkita64:latest bash -c '
+              set -e
+              cmake -S . -B build-switch -G Ninja \
+                -DPLATFORM_SWITCH=ON -DUSE_DEKO3D=ON -DCMAKE_BUILD_TYPE=Release \
+                -DOPENPAK_APP_VERSION="dev-${1}" -DOPENPAK_SERVER=3.36.102.32
+              cmake --build build-switch --target switch_patcher_nro -j "$(nproc)"
+            ' -- "${GITHUB_SHA::7}"
+
+      - name: Build and verify boot ZIP
+        run: python3 tools/build-boot-zip.py --verify --out boot.zip
+
+      - name: Package Homebrew Menu test ZIP
+        run: python3 tools/build-homebrew-zip.py --out homebrew.zip
+
+      - name: Upload NRO
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-nro
+          path: switch-patcher.nro
+          if-no-files-found: error
+
+      - name: Upload boot ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-boot
+          path: boot.zip
+          if-no-files-found: error
+
+      - name: Upload Homebrew Menu test ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-patcher-homebrew
+          path: homebrew.zip
+          if-no-files-found: error

@@ -6,7 +6,7 @@
 #include <assert.h>
 #include <sys/wait.h>
 
-int main(int argc, char **argv) {
+int main(void) {
     diagnostics d = {.enabled = true,
                      .hosts_ok = true,
                      .online = true,
@@ -14,16 +14,14 @@ int main(int argc, char **argv) {
                      .auth = true,
                      .cert = CERT_ACTIVE,
                      .dns = DNS_DISTINCT};
-    if (argc == 2 && !strcmp(argv[1], "--live")) {
-        uint32_t live[] = {inet_addr("145.241.199.19"), inet_addr("145.241.228.207")};
-        probe(&d, live);
-        printf("OpenPak UDP mask %u, error %d\n", d.replies, d.udp_error);
-        return d.replies != 15;
-    }
     assert(resolve("127.0.0.1") == 0x7f000001);
     assert(classify(0, 1) == DNS_FAILED && classify(1, 1) == DNS_SAME);
     assert(classify(0x7f000001, 1) == DNS_BLOCKED && classify(1, 2) == DNS_DISTINCT);
     assert(strstr(diag_advice(&d), "Missing UDP"));
+    d.dns = DNS_SAME;
+    assert(strstr(diag_advice(&d), "Check DNS"));
+    assert(!strcmp(diag_advice_ui(&d), openpak_tr(STR_DIAG_ADV_DNS)));
+    d.dns = DNS_DISTINCT;
     d.reboot = true;
     assert(!strcmp(diag_value(&d, 1), "Skipped"));
     assert(!strcmp(diag_value(&d, 5), "Skipped"));

@@ -68,7 +68,7 @@ const char *diag_advice(const diagnostics *d) {
     if (d->dns != DNS_DISTINCT)
         return "Check DNS filters and competing network tools, then reboot and retry.";
     if (!d->profile || !d->auth)
-        return "Check status.openpak.org and retry on another network.";
+        return "Check mqh9007.ggff.net and retry on another network.";
     if (d->udp_error)
         return "Could not run the UDP test. Reconnect and retry.";
     if (d->replies != 15)
@@ -182,7 +182,7 @@ static enum dns_result classify(uint32_t a, uint32_t b) {
     return a == b ? DNS_SAME : DNS_DISTINCT;
 }
 
-// All four destinations share one source socket. Never send to a DNS answer.
+// Both public NNCS addresses share one source socket for the four probes.
 // Type 1 returns the external port and address seen by that particular endpoint.
 static void probe(diagnostics *d, const uint32_t servers[2]) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -331,14 +331,14 @@ void diag_run(diagnostics *d) {
         return;
     d->online = true;
     if (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK) {
-        d->profile = reachable("https://openpak.org/api/v1/network/profile?platform=switch", "\"redirect\"");
-        d->auth = reachable("https://openpak.org/api/v1/auth/config", "\"turnstile\"");
+        d->profile = reachable("https://mqh9007.ggff.net/api/v1/network/profile?platform=switch", "\"redirect\"");
+        d->auth = reachable("https://mqh9007.ggff.net/api/v1/auth/config", "\"turnstile\"");
         curl_global_cleanup();
     }
     uint32_t a = resolve("nncs1-lp1.n.n.srv.nintendo.net");
     uint32_t b = resolve("nncs2-lp1.n.n.srv.nintendo.net");
     d->dns = classify(a, b);
-    uint32_t servers[] = {inet_addr("145.241.199.19"), inet_addr("145.241.228.207")};
+    uint32_t servers[] = {inet_addr("3.36.102.32"), inet_addr("15.165.238.54")};
     probe(d, servers);
     socketExit();
 }

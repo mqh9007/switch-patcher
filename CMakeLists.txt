@@ -6,7 +6,7 @@ set(BOREALIS_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/external/borealis/library)
 include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
 
 set(OPENPAK_APP_VERSION "dev" CACHE STRING "OpenPak Switch Patcher version string")
-set(OPENPAK_SERVER "145.241.199.19" CACHE STRING "Default OpenPak server address")
+set(OPENPAK_SERVER "3.36.102.32" CACHE STRING "Default OpenPak server address")
 option(USE_SHARED_LIB "Whether to use shared libs provided by system" OFF)
 cmake_dependent_option(USE_SYSTEM_FMT "" OFF "NOT USE_SHARED_LIB" ON)
 cmake_dependent_option(USE_SYSTEM_TINYXML2 "" OFF "NOT USE_SHARED_LIB" ON)
